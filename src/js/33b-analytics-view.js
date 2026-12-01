@@ -3,7 +3,21 @@
    One filter bar for every tab. Charts drill down into the records
    behind them. Named people need the analytics.people permission.
    ========================================================= */
-let anTab = 'ops', anSort = 'load';
+let anTab = 'ops', anSort = 'load', anActKind = 'all';
+function anActivityHtml(p, w){
+  const all = anActivity(p, w.a, w.b), list = all.filter(e => anActKind === 'all' || e.kind === anActKind);
+  const counts = {}; all.forEach(e => { counts[e.kind] = (counts[e.kind] || 0) + 1; });
+  let day = '';
+  const rows = list.slice(0, 150).map(e => {
+    const dl = new Date(e.t).toLocaleDateString([], {weekday:'long', day:'numeric', month:'short'}), head = dl !== day ? (day = dl, `<li class="act-day">${esc(dl)}</li>`) : '';
+    const link = e.inc && /^INC-/.test(e.inc) ? ` <button class="link-btn mono" data-inc="${esc(e.inc)}">open</button>` : '';
+    return head + `<li style="--c:${ACT_KIND[e.kind].c}"><span class="t mono">${fmtClock(e.t)}</span><span class="m"></span><span><span class="act-k">${ACT_KIND[e.kind].label}</span> ${esc(e.text)}${link}</span></li>`;
+  }).join('');
+  return `<div class="sec-h" style="margin-top:14px">Activity (${all.length})</div>
+    <div class="act-filter">${[['all', 'All', all.length], ...Object.entries(ACT_KIND).filter(([k]) => counts[k]).map(([k, v]) => [k, v.label, counts[k]])].map(([k, l, c]) => `<button class="chip" data-actk="${k}" aria-pressed="${anActKind === k}">${esc(l)} · ${c}</button>`).join('')}</div>
+    ${list.length ? `<ul class="timeline wide act-list">${rows}</ul>${list.length > 150 ? `<p class="muted" style="font-size:12px">Showing the newest 150 of ${list.length}.</p>` : ''}` : '<div class="empty">No recorded activity in this period.</div>'}
+    <p class="muted" style="font-size:12px;margin:6px 0 0">Built from what is recorded on incidents, automation, hunting, handovers and the terminal. Sample history records show only ownership, containment, escalation and closure.</p>`;
+}
 const AN_TABS = {ops:'Operations', team:'Team performance', workload:'Workload', shifts:'Shifts'};
 let anDrillSets = {}, anReport = null;
 const anCanPeople = () => can('analytics.people');
@@ -68,6 +82,11 @@ function anOps(recs, w){
       <div class="card span-6"><div class="card-h"><h2>Open backlog by age</h2><span class="muted">${openNow.length} open now</span></div><div class="card-b">${hbars(ageRows)}</div></div>
       <div class="card span-6"><div class="card-h"><h2>By category</h2><span class="muted">MITRE tactic, top 8</span></div><div class="card-b">${catRows.length ? hbars(catRows) : '<div class="empty">No incidents in this period.</div>'}</div></div>
       <div class="card span-6"><div class="card-h"><h2>Resolved within target</h2><span class="muted">by severity</span></div><div class="card-b" style="display:grid;gap:12px">${Object.keys(SEV_LABEL).map(s => { const l = cur.resolvedList.filter(r => r.sev === s), ok = l.filter(r => (r.resolvedAt - r.created) / MIN <= prefs.sla[s]).length; return progressRow({label:SEV_LABEL[s], pct:l.length ? ok / l.length * 100 : NaN, goal:SLA_GOAL, sub:`${ok} of ${l.length} within ${fmtMin(prefs.sla[s])}`}); }).join('')}</div></div>
+      ${(bn => `<div class="card span-6"><div class="card-h"><h2>Where incidents wait</h2><span class="muted">median time in each stage · incidents resolved in the period</span></div><div class="card-b">
+        <div class="tbl-wrap"><table class="tbl an-bn"><thead><tr><th>Severity</th><th class="num">Waiting for an owner</th><th class="num">Owner → contained</th><th class="num">Contained → resolved</th><th class="num">n</th></tr></thead><tbody>${bn.rows.map(r => { const m = Math.max(r.owner || 0, r.contain || 0, r.resolve || 0); const c = v => `<td class="num ${isFinite(v) && v === m && r.n ? 'bn-max' : ''}">${fmtMin(v)}</td>`; return `<tr><th>${r.s === 'all' ? 'All' : SEV_LABEL[r.s]}</th>${c(r.owner)}${c(r.contain)}${c(r.resolve)}<td class="num muted">${r.n}</td></tr>`; }).join('')}</tbody></table></div>
+        <ul class="an-notes"><li>Automation approvals took a median of <b>${fmtMin(bn.approval)}</b>${bn.approvals ? ` (${bn.approvals} approved)` : ''}; ${bn.pending ? `<b>${bn.pending}</b> waiting now, oldest ${fmtMin(bn.pendingOldest)}` : 'none waiting now'}.</li>
+          <li>${bn.unowned ? `<b>${bn.unowned}</b> open incidents have no owner; the oldest has waited ${fmtMin(bn.unownedOldest)}.` : 'Every open incident has an owner.'}</li></ul>
+        <p class="muted" style="margin:6px 0 0;font-size:12px">The longest stage in each row is highlighted. Long "contained → resolved" times are normal for low-severity work; long waits for an owner usually are not.</p></div></div>`)(anBottlenecks(recs, w))}
       <div class="card span-6"><div class="card-h"><h2>Escalations</h2><span class="muted">per interval</span></div>
         <div class="card-b"><div class="chart">${lineChart({labels, height:170, series:[{name:'Escalations', color:'var(--series-2)', values:series.map(s => s.escalations)}], aria:'Escalations over time'})}</div>
         <p class="muted" style="margin:6px 0 0;font-size:12.5px">${cur.escalations} escalations; ${cur.escList.filter(r => r.esc.shift !== r.shift).length} were raised in a later shift than the incident was opened in. Escalating is normal practice, not a failure.</p></div></div>
@@ -114,7 +133,8 @@ function anTeam(recs, w){
             <p class="muted" style="font-size:12px;margin:8px 0 0">Average complexity ${isFinite(sel.cx) ? CPLX[Math.round(sel.cx)].toLowerCase() : '—'}. Closed counts depend on what someone was given: compare with severity, complexity and time taken, not on their own.</p></div>
         </div>
         ${lead ? `<div class="sec-h" style="margin-top:12px">Handovers as shift lead</div><p style="margin:0">${lead.filter(h => h.signed).length} of ${lead.length} signed${lead.length ? `, average ${Math.round(mean(lead.filter(h => h.signed).map(h => h.lateMin)) || 0)} min after the shift change` : ''}.</p>` : ''}
-        <div class="sec-h" style="margin-top:12px">Incidents (${list.length})</div>${anRecTable(list.slice(0, 60), sel.p.id)}
+        ${anActivityHtml(sel.p, w)}
+        <div class="sec-h" style="margin-top:14px">Incidents (${list.length})</div>${anRecTable(list.slice(0, 60), sel.p.id)}
       </div></div>`;
   }
   return `${!anCanPeople() ? `<div class="perm-note">${ICON.lock}<span>You are seeing your own record only. Team-wide performance needs the "View named analyst performance" permission.</span></div>` : ''}
@@ -171,6 +191,13 @@ function anWorkload(recs, w){
         <div class="card-b"><table class="an-matrix"><thead><tr><th></th>${CPLX.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${matrix.map(m => `<tr><th>${SEV_LABEL[m.s]}</th>${m.cells.map((c, k) => `<td><button class="hc h${c.length ? Math.min(5, 1 + Math.floor(c.length / mmax * 4.999)) : 0}" ${drill(`mx-${m.s}-${k}`, `Open ${SEV_LABEL[m.s].toLowerCase()} incidents, ${CPLX[k].toLowerCase()} complexity`, c)} data-tip="${c.length} open">${c.length || ''}</button></td>`).join('')}</tr>`).join('')}</tbody></table>
         <p class="muted" style="margin:10px 0 0;font-size:12px">Complexity comes from what is recorded on each incident: correlated alerts, alert groups, affected users and systems, indicators and response actions.</p></div></div>
       ${people ? `<div class="card span-6"><div class="card-h"><h2>Outstanding tasks and overdue work</h2><span class="muted">per analyst</span></div><div class="card-b">${hbars(loads.filter(x => x.tasks || x.overdue).sort((a, b) => b.tasks - a.tasks).map(x => ({label:x.p.name, value:x.tasks, valueText:`${x.tasks} tasks${x.overdue ? ` · ${x.overdue} overdue` : ''}`, cls:x.overdue ? 'flag' : '', tip:`${x.p.name}: ${x.tasks} open response actions, ${x.overdue} incidents past target`, attrs:drill('tasks-' + x.p.id, `${x.p.name}: open incidents`, x.l)}))) || '<div class="empty">No open tasks.</div>'}</div></div>` : ''}
+      <div class="card span-12"><div class="card-h"><h2>Next shifts: capacity outlook</h2><span class="muted">average of the same shift over the last 7 days · not a prediction model</span></div>
+        <div class="card-b an-forecast">${anForecast(anRecords()).map(f => `<div class="fc s-${f.status}"><div class="fc-h"><b>${esc(shiftLabel(f.k))}</b> <span class="muted mono">${shiftWindow(f.k)}</span> <span class="stat-word s-${f.status}">${{good:'Comfortable', warning:'Tight', critical:'Over capacity'}[f.status]}</span></div>
+          <div class="fc-g"><div><span>New incidents</span><b>${f.avg.toFixed(1)}</b><em>${f.days ? `range ${f.min}–${f.max} over ${f.days} days` : 'no history'}</em></div><div><span>${f.carryFromNow ? 'Open now (carried in)' : 'Usually carried in'}</span><b>${f.carryIn}</b><em>${f.carryFromNow ? 'if nothing more is closed' : '7-day average'}</em></div>
+          <div><span>Crew</span><b>${f.crew}</b><em>capacity ${prefs.capacity} each</em></div><div><span>Per analyst</span><b>${f.perAnalyst.toFixed(1)}</b><em>new + carried, ${f.ptsPer.toFixed(1)} pts per incident</em></div></div></div>`).join('')}</div></div>
+      <div class="card span-12"><div class="card-h"><h2>Open workload trend</h2><span class="muted">load points open at the end of each day, last 7 days · all filters except the date range</span></div>
+        <div class="card-b">${(t => `<div class="chart">${lineChart({labels:t.map(x => new Date(x.t).toLocaleDateString([], {weekday:'short', day:'numeric'})), height:190, series:[{name:'Open load', color:'var(--series-1)', values:t.map(x => +x.total.toFixed(1))}, {name:'Without an owner', color:'var(--series-2)', values:t.map(x => +x.unassigned.toFixed(1))}], tips:t.map(x => `${new Date(x.t).toLocaleDateString([], {weekday:'long', day:'numeric'})}\n${x.n} open incidents\nLoad: ${x.total.toFixed(1)} pts\nWithout an owner: ${x.unassigned.toFixed(1)} pts`), aria:'Open workload at the end of each day'})}</div>
+        <div class="legend"><span style="--c:var(--series-1)"><i></i>Open load</span><span style="--c:var(--series-2)"><i></i>Without an owner</span></div>`)(anLoadTrend(recs, 7))}</div></div>
       <div class="card span-${people ? 6 : 12}"><div class="card-h"><h2>Workload across shifts</h2><span class="muted">${AN_RANGES[anFilter.range].toLowerCase()} · incidents opened per analyst per shift</span></div>
         <div class="card-b">${hbars(shiftRows.map(x => ({label:`${shiftLabel(x.k)} · ${shiftWindow(x.k)}`, value:+x.perAnalyst.toFixed(2), valueText:`${x.perAnalyst.toFixed(2)} (${x.opened} over ${x.shifts} shifts, crew of ${x.crew})`, tip:`${shiftLabel(x.k)}: ${x.opened} incidents opened in ${x.shifts} shifts by a crew of ${x.crew}`})))}
         <p class="muted" style="margin:10px 0 0;font-size:12px">Per analyst, so a small night crew with fewer incidents can still be the busiest.</p></div></div>
@@ -233,6 +260,7 @@ function renderAnalytics(){
   on('#anClearPerson', 'click', () => { f.analyst = 'all'; renderAnalytics(); });
   $$('[data-an-person]', v).forEach(b => b.addEventListener('click', () => { f.analyst = b.dataset.anPerson; renderAnalytics(); $('#content').scrollTop = 0; }));
   $$('[data-drill]', v).forEach(b => b.addEventListener('click', () => anOpenDrill(b.dataset.drill)));
+  $$('[data-actk]', v).forEach(b => b.addEventListener('click', () => { anActKind = b.dataset.actk; renderAnalytics(); }));
   on('#anCsv', 'click', () => anExport(false));
   on('#anCopy', 'click', () => anExport(true));
   $('#content').scrollTop = sc;

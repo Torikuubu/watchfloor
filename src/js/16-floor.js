@@ -75,7 +75,9 @@ function floorSVG(opt){
 const vb = {x:0, y:0, w:VBW, h:VBH};
 function update2D(){
   const host = $('#floor2d'); if (!host || host.hidden) return;
+  const ae = document.activeElement, focusDesk = ae && host.contains(ae) && ae.dataset ? ae.dataset.desk : null;
   host.innerHTML = floorSVG({vb:`${vb.x} ${vb.y} ${vb.w} ${vb.h}`});
+  if (focusDesk){ const el = host.querySelector(`[data-desk="${focusDesk}"]`); if (el) el.focus(); }
 }
 function zoom2D(f, cx, cy){
   const nw = Math.min(VBW * 1.6, Math.max(VBW / 5, vb.w * f)), nh = nw * VBH / VBW;
@@ -188,7 +190,7 @@ function floorRefresh(){
   }
   update2D();
   if (F3.ready) updateFloor3D();
-  renderFloorPanel();
+  const fp = $('#floorPanel'); if (!fp || !fp.contains(document.activeElement)) renderFloorPanel();
 }
 function control(c){
   if (c === 'wall'){ openWall(); return; }
@@ -231,7 +233,7 @@ function zonePanel(z){
       <p class="muted" style="margin:0;font-size:12px">Sample facility data. Watchfloor does not monitor these devices; rack status here is illustrative.</p>`;
   } else if (z.id === 'wall'){
     const open = incidents.filter(isOpen);
-    body = `<div class="stats3"><div><b>${open.length}</b><span>Open</span></div><div><b>${open.filter(i => i.priority === 'P1').length}</b><span>P1</span></div><div><b>${open.filter(slaBreached).length}</b><span>Past SLA</span></div></div>
+    body = `<div class="stats3"><div><b>${open.length}</b><span>Open</span></div><div><b>${open.filter(i => i.severity === 'critical').length}</b><span>Critical</span></div><div><b>${open.filter(slaBreached).length}</b><span>Past SLA</span></div></div>
       <p class="muted" style="margin:0;font-size:12.5px">Four panels: headline counts, alert sources (sample map), alerts per hour with the latest incidents, and the floor's people and workstation states.</p>
       <div><button class="btn sm" data-ctl-wall>Open the wall display</button></div>`;
   }

@@ -180,7 +180,9 @@ function simulate(){
   const r = Math.random();
   const open = incidents.filter(isOpen);
   if (r < .2){
-    const cand = open.filter(i => i.assignee);
+    // Never move an incident someone is working on in this browser, or has open on screen
+    const mine = i => i.userTouched || i.id === caseId || i.id === drawerInc;
+    const cand = open.filter(i => i.assignee && !mine(i));
     if (cand.length){
       const i = cand[Math.floor(Math.random() * cand.length)];
       const next = {new:'triage', triage:'in_progress', in_progress:Math.random() < .5 ? 'contained' : 'resolved', contained:'resolved'}[i.status];
@@ -188,10 +190,10 @@ function simulate(){
       else if (next) setStatus(i, next, analystById[i.assignee].name);
     }
   } else if (r < .34){
-    const un = open.filter(i => !i.assignee).sort((p, q) => sevSortKey(p) - sevSortKey(q))[0];
+    const un = open.filter(i => !i.assignee && !i.userTouched).sort((p, q) => sevSortKey(p) - sevSortKey(q))[0];
     if (un){ const b = bestAvailable(un); if (b) assign(un, b.id, 'Auto-assignment (simulated)'); }
   } else if (r < .38){
-    const cand = open.filter(i => i.assignee && !i.help && (i.severity === 'high' || i.severity === 'critical'));
+    const cand = open.filter(i => i.assignee && !i.help && !i.userTouched && (i.severity === 'high' || i.severity === 'critical'));
     if (cand.length) setHelp(cand[Math.floor(Math.random() * cand.length)], true);
   } else if (r < .42){
     const a = ANALYSTS[1 + Math.floor(Math.random() * (ANALYSTS.length - 1))];

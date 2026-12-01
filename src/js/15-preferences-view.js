@@ -3,7 +3,7 @@
    ========================================================= */
 let prefTab = 'general';
 function renderPrefs(){
-  const tabs = [['general','General'],['sla','SLA targets'],['floor','Floor plan'],['notify','Notifications'],['chat','Teams & Slack'],['integrations','Wazuh (planned)'],['data','Data']];
+  const tabs = [['general','General'],['sla','SLA targets'],['floor','Floor plan'],['notify','Notifications'],['chat','Teams & Slack'],['integrations','Wazuh (planned)'],['data','Data & storage']];
   const tog = (id, on) => `<span class="toggle"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><span></span></span>`;
   const set = (title, sub, ctrl, forId) => `<div class="setting"><div class="txt"><b>${forId ? `<label for="${forId}">${title}</label>` : title}</b><span>${sub}</span></div>${ctrl}</div>`;
   const panes = {
@@ -51,8 +51,7 @@ function renderPrefs(){
     </div>
     <div class="note">Passwords and tokens are never stored in the browser. In a real build, a small backend holds the Wazuh credentials and the dashboard talks only to that backend.</div>`,
     chat: prefTab === 'chat' ? chatPane() : '',
-    data: `<div class="card">
-      ${set('Reset sample data','Reload the page to restore the original sample incidents.', `<button class="btn" id="pReload">Reload sample</button>`)}
+    data: dataPane(set) + `<div class="card">
       ${set('Copy incidents as JSON','Copies every incident to your clipboard.', `<button class="btn" id="pCopy">Copy JSON</button>`)}
       ${set('Reset preferences','Restore every setting on this page to its default.', `<button class="btn danger" id="pResetPrefs">Reset preferences</button>`)}
     </div><textarea class="input" id="pCopyFallback" hidden style="min-height:160px;font-family:var(--font-mono);font-size:12px"></textarea>`,
@@ -90,7 +89,7 @@ function renderPrefs(){
   if (prefTab === 'chat') bindChatPane(v);
   if (needs && !can(needs[0])) $('.prefs-pane', v).insertAdjacentHTML('afterbegin', `<div class="perm-note">${ICON.lock}<span>Your role (${esc(roleOf(me()).name)}) can see these settings but can't ${needs[1]}.</span></div>`);
   const t = $('#pTest', v); if (t) t.addEventListener('click', () => { $('#connResult').textContent = `Not tested: this preview cannot reach ${prefs.wazuhApi}. Run Watchfloor with a backend inside your lab network to connect.`; });
-  const rl = $('#pReload', v); if (rl) rl.addEventListener('click', () => location.reload());
+  bindDataPane(v);
   const cp = $('#pCopy', v); if (cp) cp.addEventListener('click', () => {
     const json = JSON.stringify(incidents.map(({alerts, ...r}) => r), null, 2);
     const fb = () => { const ta = $('#pCopyFallback'); ta.hidden = false; ta.value = json; ta.select(); toast('Select and copy', 'Your browser blocked the clipboard, so the JSON is shown below.', 'var(--med)'); };
@@ -101,3 +100,26 @@ function renderPrefs(){
   });
 }
 
+
+/* ---------- Data & storage */
+let dataResetArm = {};
+function dataPane(set){
+  const u = storageUsage(), kb = b => b < 1024 ? b + ' B' : (b / 1024).toFixed(b < 10240 ? 1 : 0) + ' KB';
+  const LABEL = {world:'Incidents, alerts, automation runs, seating', 'world.damaged':'Damaged save set aside (kept for inspection)', access:'Users, roles and audit log', prefs:'Preferences', playbooks:'Playbooks', handovers:'Signed handovers', handoverDraft2:'Handover draft',
+    huntSaved:'Saved hunting queries', huntFindings:'Hunting findings', intelState:'Threat-intel status changes', termHistory:'Terminal history', termSnippets:'Terminal snippets', notifRead:'Notification read state', notifEvents:'Notification history', ovFilter:'Overview filters', ovOpen:'Overview sections shown', simBannerHidden:'Sample-data banner hidden', collapsed:'Sidebar collapsed', schema:'Data format version'};
+  const st = storageState;
+  return `<div class="card"><div class="card-h"><h2>What is saved</h2><span class="muted">in this browser only · ${kb(u.total)}</span></div><div class="card-b">
+    <div class="perm-note" style="margin:0 0 12px">${ICON.lock}<span>${st.ok ? `Your work is saved automatically${st.savedAt ? ', last at ' + fmtClockS(st.savedAt) : ''}. It stays in this browser: another browser or device starts from the sample.` : `<b style="color:var(--crit)">Not saving.</b> ${esc(st.lastError || 'Browser storage is unavailable.')} Changes stay on screen until you reload.`}${st.restored ? ` Session restored from ${fmtDur(now() - st.restored).trim()} ago.` : ''}${st.damaged ? ' A damaged save was set aside and the sample was loaded instead.' : ''}</span></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Stored</th><th class="num">Size</th></tr></thead><tbody>${u.items.map(([k, b]) => `<tr><td>${esc(LABEL[k] || k)} <span class="muted mono" style="font-size:11px">${esc(k)}</span></td><td class="num">${kb(b)}</td></tr>`).join('') || '<tr><td colspan="2"><div class="empty">Nothing saved yet.</div></td></tr>'}</tbody></table></div></div></div>
+    <div class="card">
+      ${set('Start over with fresh sample data','Removes incidents, alerts, runs, handovers, hunting work, intel changes, terminal history and notifications. Keeps your preferences, users, roles and playbooks.', `<button class="btn" id="pResetSample">Reset sample data</button>`)}
+      ${can('admin.users') ? set('Reset everything','Also resets preferences, users, roles, audit log and playbooks.', `<button class="btn danger" id="pResetAll">Reset everything</button>`) : ''}
+    </div>`;
+}
+function bindDataPane(v){
+  const arm = (id, all) => { const b = $('#' + id, v); if (!b) return; b.addEventListener('click', () => {
+    if (Date.now() - (dataResetArm[id] || 0) > 4000){ dataResetArm[id] = Date.now(); b.textContent = 'Click again to confirm'; b.classList.add('danger'); return; }
+    logAudit(all ? 'Reset all saved data' : 'Reset sample data', null, 'access'); resetSampleData(all);
+  }); };
+  arm('pResetSample', false); arm('pResetAll', true);
+}

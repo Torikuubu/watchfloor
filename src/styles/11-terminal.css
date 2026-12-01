@@ -65,3 +65,14 @@
   .nav-kbd{display:none}
   .term-sim{display:none}
 }
+
+/* Find in output */
+.term-find{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--term-line);border-radius:7px;padding:0 6px;height:28px;color:var(--term-dim);flex:0 1 150px;min-width:70px}
+.term-find .i{width:13px;height:13px;flex:none}
+.term-find input{background:none;border:0;outline:none;color:var(--term-fg);font:inherit;font-size:12px;width:100%;min-width:0}
+.term-find input::-webkit-search-cancel-button{display:none}
+.term-find:focus-within{border-color:var(--term-prompt)}
+.term-find-n{font-size:11px;flex:none}
+.term-out .t-miss{opacity:.28}
+.term-out .t-cur{outline:1px solid var(--term-warn);outline-offset:2px;border-radius:3px}
+@media (max-width:760px){ .term-find{flex-basis:90px} }

@@ -26,7 +26,7 @@ function init3D(){
   if (F3.ready) return true;
   const host = $('#floor3d');
   if (F3.failed) return false;
-  const fallback = msg => { F3.failed = true; host.innerHTML = `<div class="fallback"><div>${msg}<br><button class="btn sm" style="margin-top:10px" data-fallback2d>Switch to the 2D plan</button></div></div>`; $('[data-fallback2d]', host).addEventListener('click', () => { floorMode = '2d'; renderFloor(); }); return false; };
+  const fallback = msg => { F3.failed = true; floorMode = '2d'; setTimeout(() => { if (current === 'floor') renderFloor(); toast('Showing the 2D plan', '3D is not available in this browser.', 'var(--med)'); }, 0); host.innerHTML = `<div class="fallback"><div>${msg}<br><button class="btn sm" style="margin-top:10px" data-fallback2d>Switch to the 2D plan</button></div></div>`; $('[data-fallback2d]', host).addEventListener('click', () => { floorMode = '2d'; renderFloor(); }); return false; };
   if (!window.THREE || !THREE.OrbitControls) return fallback('<b>The 3D view could not load.</b><br>Your network blocked the 3D library.');
   let renderer;
   try { renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:'high-performance'}); }
@@ -51,6 +51,16 @@ function init3D(){
   controls.maxPolarAngle = Math.PI * 0.48;
   controls.autoRotateSpeed = 0.5;
   controls.addEventListener('start', () => { F3.fly = null; });
+  controls.addEventListener('change', () => {
+    const tg = controls.target;
+    tg.x = Math.max(ROOM.x1, Math.min(ROOM.x2, tg.x)); tg.z = Math.max(ROOM.z1, Math.min(ROOM.z2, tg.z)); tg.y = Math.max(0, Math.min(3, tg.y));
+    F3.dirty = true;
+  });
+  if (typeof controls.listenToKeyEvents === 'function'){ renderer.domElement.tabIndex = 0; renderer.domElement.setAttribute('aria-label', '3D floor. Arrow keys pan the view.'); controls.listenToKeyEvents(renderer.domElement); }
+  // The shadow map is static: redraw it only when the scene changes
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  // If the graphics context is lost (GPU reset, sleep), fall back to the 2D plan instead of a blank canvas
+  renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); stop3D(true); F3.ready = false; F3.failed = true; floorMode = '2d'; toast('3D view stopped', 'The graphics context was lost, so the floor switched to the 2D plan.', 'var(--med)'); if (current === 'floor') renderFloor(); });
 
   // Lights: soft sky fill, one shadow-casting key light, cool video-wall spill, zone accents
   scene.add(new THREE.HemisphereLight(0xdfe7ff, 0x2a2f3a, 0.55));
@@ -116,6 +126,7 @@ function resize3D(){
   F3.renderer.setSize(w, h, false);
   F3.renderer.domElement.style.width = '100%'; F3.renderer.domElement.style.height = '100%';
   F3.camera.aspect = w / h; F3.camera.updateProjectionMatrix();
+  F3.dirty = true;
 }
 function applySceneTheme(){
   if (!F3.scene) return;
@@ -125,7 +136,7 @@ function applySceneTheme(){
 }
 function applyShadows(){
   if (!F3.renderer) return;
-  F3.renderer.shadowMap.enabled = prefs.shadows; F3.sun.castShadow = prefs.shadows;
+  F3.renderer.shadowMap.enabled = prefs.shadows; F3.sun.castShadow = prefs.shadows; F3.renderer.shadowMap.needsUpdate = true; F3.dirty = true;
   F3.scene.traverse(o => { if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.needsUpdate = true); });
 }
 function mesh(geo, mat, x, y, z, opt){
@@ -434,7 +445,10 @@ function buildDesk(d){
 }
 function rebuildFloor3D(){
   if (!F3.scene) return;
-  Object.values(F3.desks).forEach(o => F3.scene.remove(o.group));
+  Object.values(F3.desks).forEach(o => {
+    F3.scene.remove(o.group);
+    o.group.traverse(m => { if (m.geometry) m.geometry.dispose(); if (m.material) (Array.isArray(m.material) ? m.material : [m.material]).forEach(x => { if (x.map && x.map.isCanvasTexture) x.map.dispose(); x.dispose(); }); });
+  });
   F3.desks = {}; F3.hitboxes = [];
   DESKS.forEach(d => { const o = buildDesk(d); F3.desks[d.id] = o; F3.hitboxes.push(o.hit); });
   buildLabels();
@@ -447,6 +461,7 @@ function deskColour(d){
     : {key:st, hex:STATE[st].hex, css:STATE[st].color, off:st === 'empty', urgent:st === 'critical' || st === 'help'};
 }
 function updateFloor3D(){
+  if (F3.renderer){ F3.renderer.shadowMap.needsUpdate = true; F3.dirty = true; }
   DESKS.forEach(d => {
     const o = F3.desks[d.id]; if (!o) return;
     const a = analystAtDesk(d.id), st = deskState(d), ws = wsState(d), col = deskColour(d);
@@ -527,7 +542,7 @@ function drawVideoWall(){
   // panel 1: headline counts
   g.fillStyle = '#7AA2FF'; g.font = '600 28px "Space Grotesk", sans-serif'; g.fillText('WATCHFLOOR · ' + prefs.shiftName.toUpperCase() + ' · SIMULATED DATA', 40, 60);
   g.fillStyle = '#5F6B82'; g.font = '500 22px "JetBrains Mono", monospace'; g.fillText(new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12:!prefs.h24}), 40, 96);
-  [['OPEN', open.length, '#E6EBF4'], ['P1', open.filter(i => i.priority === 'P1').length, '#FF4D5E'], ['PAST SLA', open.filter(slaBreached).length, '#FF8A3D'], ['UNASSIGNED', open.filter(i => !i.assignee).length, '#F2C14E']].forEach(([l, v, c], k) => {
+  [['OPEN', open.length, '#E6EBF4'], ['CRITICAL', open.filter(i => i.severity === 'critical').length, '#FF4D5E'], ['PAST SLA', open.filter(slaBreached).length, '#FF8A3D'], ['UNASSIGNED', open.filter(i => !i.assignee).length, '#F2C14E']].forEach(([l, v, c], k) => {
     const x = 40 + (k % 2) * 320, y = 140 + Math.floor(k / 2) * 230;
     g.fillStyle = '#0E1626'; g.fillRect(x, y, 300, 200);
     g.fillStyle = c; g.font = '700 110px "Space Grotesk", sans-serif'; g.fillText(String(v), x + 24, y + 128);
@@ -623,7 +638,8 @@ function flyToZone(id, instant){
 }
 function start3D(){
   if (!F3.ready || F3.running) return;
-  F3.running = true;
+  F3.running = true; F3.dirty = true;
+  if (F3.stale){ F3.stale = false; updateFloor3D(); } // data changed while the view was hidden
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const tick = t => {
     if (!F3.running) return;
@@ -635,7 +651,12 @@ function start3D(){
       if (k >= 1) F3.fly = null;
     }
     F3.controls.autoRotate = (!!prefs.autoRotate || wallOn) && !F3.fly && !reduce.matches;
-    F3.controls.update();
+    const moved = F3.controls.update() || F3.controls.autoRotate;
+    // Pulsing desks and rack LEDs only need about 12 frames a second
+    const animate = !reduce.matches && t - (F3.lastAnim || 0) > 83;
+    if (!moved && !F3.dirty && !animate) return;
+    if (animate) F3.lastAnim = t;
+    F3.dirty = false;
     const s = t / 1000;
     Object.values(F3.desks).forEach(o => {
       const urgent = prefs.pulse && o.urgent;

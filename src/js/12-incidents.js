@@ -89,6 +89,7 @@ function incRows(){
 /* ---------- incident drawer */
 let drawerInc = null;
 function openDrawer(id){
+  if (!incidents.some(x => x.id === id)){ toast(`${id} is not in the current data`, 'It came from an earlier sample session that has since been reset.', 'var(--med)'); return; }
   drawerInc = id;
   renderDrawer();
   $('#drawer').classList.add('open');
@@ -166,7 +167,7 @@ function renderDrawer(){
   const loc = $('#dLocate'); if (loc) loc.addEventListener('click', () => { closeDrawer(); selectDesk(a.desk, true); go('floor'); });
   $('#dAddNote').addEventListener('click', () => {
     const v = cleanText($('#dNote').value, 2000, true); if (!v) return;
-    i.notes.push({t:now(), text:v, by:meName()}); i.updated = now(); renderDrawer(); toast('Note added', i.id, 'var(--accent)');
+    i.notes.push({t:now(), text:v, by:meName()}); i.updated = now(); i.userTouched = true; saveWorld(); renderDrawer(); toast('Note added', i.id, 'var(--accent)');
   });
 }
 function openNewIncident(pre){
@@ -204,6 +205,7 @@ $('#scrim').addEventListener('click', () => { closeDrawer(); $('#app').classList
 function assign(i, who, by){
   if (i.assignee === who) return;
   i.assignee = who; i.updated = now();
+  if (!by || by === meName()) i.userTouched = true;
   if (who){
     if (!i.ackAt) i.ackAt = now();
     if (i.status === 'new') i.status = 'triage';
@@ -215,6 +217,7 @@ function assign(i, who, by){
 function setStatus(i, s, by){
   if (i.status === s) return;
   i.status = s; i.updated = now();
+  if (!by || by === meName()) i.userTouched = true;
   if ((s === 'contained' || !isOpen(i)) && !i.respondAt) i.respondAt = now();
   if (!isOpen(i)){
     i.resolvedAt = now(); i.help = false;

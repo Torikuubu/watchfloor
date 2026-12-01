@@ -113,3 +113,12 @@ button.hbar:hover span:first-child{color:var(--accent)}
 .wall-exit{position:absolute;top:calc(14px + env(safe-area-inset-top,0px));left:calc(14px + env(safe-area-inset-left,0px));z-index:5;opacity:.25;transition:opacity .2s}
 .wall-exit:hover,.wall-exit:focus-visible{opacity:1}
 
+/* Wall display: readable from across the room on large screens */
+.wall-exit{opacity:.55}
+@media (min-width:1400px){
+  .wall-clock b{font-size:clamp(56px,4vw,84px)}
+  .wall-clock span{font-size:clamp(14px,1vw,18px)}
+  .wall-kpis b{font-size:clamp(42px,3.2vw,72px)}
+  .wall-kpis span{font-size:clamp(11.5px,.8vw,15px)}
+  .wall-side{font-size:clamp(14px,1vw,18px)}
+}

@@ -102,7 +102,7 @@ const TERM_COMMANDS = {
   date:{group:'Terminal', usage:'date', summary:'Current time and shift',
     run:() => [T.kv([['local', new Date().toString()], ['utc', new Date().toISOString()], ['shift', `${prefs.shiftName} · ${shiftWindow('B')}`]])]},
 
-  incidents:{group:'Investigate', perm:'incidents.view', usage:'incidents [--status open|closed|all|<status>] [--sev <level>] [--owner <name|me|none>] [--limit n]', summary:'List incidents',
+  incidents:{opts:['status', 'sev', 'owner', 'limit', 'n'], group:'Investigate', perm:'incidents.view', usage:'incidents [--status open|closed|all|<status>] [--sev <level>] [--owner <name|me|none>] [--limit n]', summary:'List incidents',
     examples:['incidents', 'incidents --sev critical', 'incidents --owner none', 'incidents --status all --limit 50'],
     run({flags}){
       const st = String(flags.status || 'open').toLowerCase(), sev = flags.sev ? String(flags.sev).toLowerCase() : null;
@@ -118,7 +118,7 @@ const TERM_COMMANDS = {
       return [T.table(INC_HEAD, l.slice(0, n).map(incRow), {more:l.length > n ? `${l.length - n} more · add --limit ${Math.min(200, l.length)}` : ''}),
         T.dim(`${l.length} incident${l.length === 1 ? '' : 's'} · ${l.filter(slaBreached).length} past target`), T.links([L('Open incident list', {view:'incidents'})])];
     }},
-  incident:{group:'Investigate', perm:'incidents.view', usage:'incident <ID>', summary:'Details, alerts, indicators and actions for one incident', complete:'incident', examples:['incident INC-4121', 'incident 4121'],
+  incident:{ctx:true, group:'Investigate', perm:'incidents.view', usage:'incident <ID>', summary:'Details, alerts, indicators and actions for one incident', complete:'incident', examples:['incident INC-4121', 'incident 4121'],
     run({args}){
       const i = incById(args[0]); if (!args[0]) return [T.err('Which incident? For example: incident INC-4121')]; if (!i) return [termNoInc(args[0])];
       const a = i.assignee && analystById[i.assignee];
@@ -140,7 +140,7 @@ const TERM_COMMANDS = {
       if (VIEWS[t] && t !== 'case'){ if (!viewAllowed(t)) return [termDenied(VIEWS[t].perm)]; return [T.ok(`Opening ${VIEWS[t].title}`), {k:'go', to:{view:t}}]; }
       return [T.err(`"${args[0]}" is not an incident ID or a page.`)];
     }},
-  alerts:{group:'Investigate', perm:'incidents.view', usage:'alerts [text] [--level n] [--host h] [--ip x] [--since 30m|2h|1d] [--limit n]', summary:'Search the alert stream', complete:'host',
+  alerts:{opts:['level', 'host', 'ip', 'since', 'limit', 'n'], group:'Investigate', perm:'incidents.view', usage:'alerts [text] [--level n] [--host h] [--ip x] [--since 30m|2h|1d] [--limit n]', summary:'Search the alert stream', complete:'host',
     examples:['alerts --level 10', 'alerts ssh --since 2h', 'alerts --ip 203.0.113.45'],
     run({args, flags}){
       const q = args.join(' ').toLowerCase(), lvl = flags.level !== undefined ? clampInt(flags.level, 0, 15, null) : 0, since = flags.since ? termDur(flags.since) : 24 * HR;
@@ -196,7 +196,7 @@ const TERM_COMMANDS = {
         x.sightings.length ? T.table(['Time', 'Host', 'Where', 'What'], x.sightings.slice(0, 8).map(s => [termTime(s.t), s.host, s.kind, s.what])) : null,
         T.links([L('Open in threat intelligence', {intel:x.key}), L('Search logs', {hunt:`"${x.value}"`}), ...x.incidents.slice(0, 3).map(id => L(id, {case:id}))])].filter(Boolean);
     }},
-  logs:{group:'Investigate', perm:'incidents.view', usage:'logs <query> [--range 1|4|24] [--limit n]', summary:'Search sample host logs (same syntax as Threat hunting)',
+  logs:{opts:['range', 'limit', 'n'], group:'Investigate', perm:'incidents.view', usage:'logs <query> [--range 1|4|24] [--limit n]', summary:'Search sample host logs (same syntax as Threat hunting)',
     detail:`Fields: ${HUNT_FIELDS.map(f => f + ':').join(' ')} · prefix a term with - to exclude · "quotes" for phrases`,
     examples:['logs process:powershell', 'logs host:vpn-gw-01 type:auth action:login_failure', 'logs type:dns -github --range 4'],
     run({args, flags}){
@@ -208,7 +208,7 @@ const TERM_COMMANDS = {
         T.dim(`${res.length} event${res.length === 1 ? '' : 's'} · ${res.filter(e => e.inc).length} linked to incidents`), T.links([L('Open in Threat hunting', {hunt:q})])];
     }},
 
-  analysts:{group:'Team', perm:'team.view', usage:'analysts [--state help|critical|working|available|away]', summary:'Who is on shift, their state and workload',
+  analysts:{opts:['state'], group:'Team', perm:'team.view', usage:'analysts [--state help|critical|working|available|away]', summary:'Who is on shift, their state and workload',
     run({flags}){
       const st = flags.state ? String(flags.state).toLowerCase() : null; if (st && !STATE[st]) return [T.err(`Unknown state "${flags.state}". Use ${Object.keys(STATE).filter(s => s !== 'empty').join(', ')}.`)];
       const l = ANALYSTS.map(a => ({a, s:analystState(a), o:openFor(a.id)})).filter(x => !st || x.s === st).sort((p, q) => q.o.length - p.o.length);
@@ -223,7 +223,7 @@ const TERM_COMMANDS = {
       return [T.head(`${a.name} · ${a.role}`), T.kv([['tier', a.tier], ['desk', a.desk], ['state', STATE[analystState(a)].label], ['presence', a.presence], ['open incidents', `${o.length} of ${prefs.capacity}`], ['past target', String(o.filter(slaBreached).length)]]),
         o.length ? T.table(INC_HEAD, o.map(incRow)) : T.dim('No open incidents.'), T.links([L('Analyst profile', {analyst:a.id})])];
     }},
-  agents:{group:'Team', perm:'agents.view', usage:'agents [--all]', summary:'Wazuh agents that are down, silent or out of date',
+  agents:{opts:['all'], group:'Team', perm:'agents.view', usage:'agents [--all]', summary:'Wazuh agents that are down, silent or out of date',
     run({flags}){
       const l = AGENTS.filter(a => flags.all || agentDown(a) || agentState(a) === 'outdated');
       return [T.table(['ID', 'Agent', 'State', 'OS', 'IP', 'Version', 'Last event'], l.map(a => [a.id, a.name, AGENT_STATE[agentState(a)].label, a.os, a.ip, a.version, termAgo(a.lastEvent)])),
@@ -238,14 +238,14 @@ const TERM_COMMANDS = {
       }
       return [T.table(['ID', 'Playbook', 'Steps', 'Open incidents'], PLAYBOOKS.map(p => [p.id, p.name, String(p.steps.length), String(incidents.filter(i => isOpen(i) && TPL_PB[i.tpl] === p.id).length)])), T.dim('playbooks <id> shows the steps.')];
     }},
-  actions:{group:'Respond', perm:'incidents.view', usage:'actions <ID>', summary:'Response actions on an incident, and which can run as simulated automation', complete:'incident',
+  actions:{ctx:true, group:'Respond', perm:'incidents.view', usage:'actions <ID>', summary:'Response actions on an incident, and which can run as simulated automation', complete:'incident',
     run({args}){
       const i = incById(args[0]); if (!args[0]) return [T.err('Which incident? For example: actions INC-4121')]; if (!i) return [termNoInc(args[0])];
       const rows = i.actions.map((x, k) => { const a = autoFor(x), r = RUNS.find(y => y.act === x.id && (y.state === 'pending' || y.state === 'running'));
         return [String(k + 1), x.kind, x.text, ACTION_STATE[x.state], a ? `${a.label}${a.approval ? ' (needs approval)' : ''}` : '', r ? `${r.id} ${RUN_STATE[r.state].toLowerCase()}` : '']; });
       return [T.table(['#', 'Type', 'Action', 'State', 'Automation', 'Run'], rows), T.dim(`run ${i.id} <#> --yes requests a simulated automation run.`)];
     }},
-  run:{group:'Respond', perm:'incidents.update', changes:true, usage:'run <ID> <action #> --yes', summary:'Request a simulated automation run for a response action (restricted)', complete:'incident',
+  run:{ctx:true, group:'Respond', perm:'incidents.update', changes:true, usage:'run <ID> <action #> --yes', summary:'Request a simulated automation run for a response action (restricted)', complete:'incident',
     detail:'Nothing outside Watchfloor changes. Actions that affect people or hosts wait for a second person to approve them under Playbooks & automation.',
     examples:['actions INC-4121', 'run INC-4121 2 --yes'],
     run({args, flags}){
@@ -262,7 +262,7 @@ const TERM_COMMANDS = {
       const r = RUNS.find(y => y.act === x.id);
       return [T.ok(`${r.id} requested (simulated): ${x.text}`), T.dim(a.approval ? 'Waiting for approval under Playbooks & automation.' : 'Running now; the result appears in the incident activity log.'), T.links([L('Automation runs', {view:'playbooks', tab:'runs'}), L(i.id, {case:i.id})])];
     }},
-  assign:{group:'Respond', perm:'incidents.assign', changes:true, usage:'assign <ID> <analyst|me|none> --yes', summary:'Assign or unassign an incident', complete:'incident', examples:['assign INC-4121 lina --yes'],
+  assign:{ctx:true, group:'Respond', perm:'incidents.assign', changes:true, usage:'assign <ID> <analyst|me|none> --yes', summary:'Assign or unassign an incident', complete:'incident', examples:['assign INC-4121 lina --yes'],
     run({args, flags}){
       const i = incById(args[0]); if (!i) return [args[0] ? termNoInc(args[0]) : T.err('Usage: assign <ID> <analyst|me|none> --yes')];
       if (!isOpen(i)) return [T.err(`${i.id} is closed.`)];
@@ -273,7 +273,7 @@ const TERM_COMMANDS = {
       assign(i, a ? a.id : null, meName());
       return [T.ok(`${i.id} assigned to ${who}.`), a && openFor(a.id).length > prefs.capacity ? T.warn(`${a.name} now has ${openFor(a.id).length} open incidents (capacity ${prefs.capacity}).`) : null, T.links([L(i.id, {case:i.id})])].filter(Boolean);
     }},
-  note:{group:'Respond', perm:'incidents.update', changes:true, usage:'note <ID> <text> --yes', summary:'Add a note to an incident', complete:'incident', examples:['note INC-4121 "Checked proxy logs, no other hosts affected" --yes'],
+  note:{ctx:true, group:'Respond', perm:'incidents.update', changes:true, usage:'note <ID> <text> --yes', summary:'Add a note to an incident', complete:'incident', examples:['note INC-4121 "Checked proxy logs, no other hosts affected" --yes'],
     run({args, flags}){
       const i = incById(args[0]); if (!i) return [args[0] ? termNoInc(args[0]) : T.err('Usage: note <ID> <text> --yes')];
       const text = cleanText(args.slice(1).join(' '), 2000); if (!text) return [T.err('The note is empty.')];
@@ -282,11 +282,61 @@ const TERM_COMMANDS = {
       return [T.ok(`Note added to ${i.id}.`), T.links([L(i.id, {case:i.id})])];
     }},
 };
+Object.assign(TERM_COMMANDS, {
+  context:{group:'Terminal', usage:'context [ID | clear]', summary:'Work inside one incident: commands that take an incident ID use it when you leave it out', complete:'incident',
+    run({args, session}){
+      if (!session) return [T.err('No session.')];
+      const a = String(args[0] || '').toLowerCase();
+      if (!a) return [session.ctx ? T.text(`Context: ${session.ctx}. Commands such as incident, actions, note, assign and run use it. "context clear" leaves it.`) : T.dim('No incident context. Set one with: context INC-4121')];
+      if (a === 'clear' || a === 'none'){ session.ctx = null; return [T.ok('Context cleared.'), {k:'prompt'}]; }
+      const i = incById(a); if (!i) return [termNoInc(args[0])];
+      if (!can('incidents.view')) return [termDenied('incidents.view')];
+      session.ctx = i.id;
+      return [T.ok(`Context set to ${i.id}: ${i.title}`), T.dim('Try: incident · actions · note "text" --yes · host · logs host:' + i.host), {k:'prompt'}];
+    }},
+  snippets:{group:'Terminal', usage:'snippets [run|save|delete] [name] ["cmd1; cmd2"]', summary:'Saved command sequences: list, run, save or delete',
+    examples:['snippets', 'snippets run triage', 'snippets save my-check "incidents --owner none; agents"', 'snippets delete my-check'],
+    run({args, session}){
+      const sub = String(args[0] || 'list').toLowerCase(), name = String(args[1] || '').toLowerCase();
+      const all = termAllSnippets();
+      if (sub === 'list') return [T.table(['Name', 'Commands', ''], all.map(s => [s.name, s.cmds.join('; '), s.builtin ? 'built in' : 'yours'])), T.dim('Run one with: snippets run <name>')];
+      if (sub === 'save'){
+        if (!/^[a-z0-9][\w-]{0,29}$/.test(name)) return [T.err('Give the snippet a short name: letters, numbers, - and _ (up to 30).')];
+        if (all.some(s => s.builtin && s.name === name)) return [T.err(`"${name}" is a built-in snippet. Choose another name.`)];
+        const cmds = args.slice(2).join(' ').split(';').map(c => cleanText(c, 300)).filter(Boolean);
+        if (!cmds.length) return [T.err('Which commands? For example: snippets save my-check "incidents --owner none; agents"')];
+        if (cmds.length > 10) return [T.err('A snippet can hold up to 10 commands.')];
+        const bad = cmds.find(c => { const nm = termAlias(termParse(c).name); return !TERM_COMMANDS[nm] || nm === 'snippets'; });
+        if (bad) return [T.err(`"${bad}" is not a terminal command (snippets cannot run other snippets).`)];
+        termSnippets = termSnippets.filter(s => s.name !== name).concat([{name, cmds}]).slice(-30); store.set('termSnippets', termSnippets);
+        return [T.ok(`Saved "${name}" (${cmds.length} command${cmds.length === 1 ? '' : 's'}).`)];
+      }
+      if (sub === 'delete'){
+        if (!termSnippets.some(s => s.name === name)) return [T.err(`You have no snippet called "${name}".`)];
+        termSnippets = termSnippets.filter(s => s.name !== name); store.set('termSnippets', termSnippets);
+        return [T.ok(`Deleted "${name}".`)];
+      }
+      if (sub === 'run'){
+        const s = all.find(x => x.name === name); if (!s) return [T.err(`No snippet called "${name}". List them with: snippets`)];
+        const out = [T.dim(`Running "${s.name}": ${s.cmds.length} command${s.cmds.length === 1 ? '' : 's'}, each checked against your role`)];
+        for (const c of s.cmds){ out.push({k:'cmd', s:c, prompt:'  ›', t:now()}); out.push(...termExecute(c, session).filter(b => b.k !== 'go' && b.k !== 'clear')); }
+        return out;
+      }
+      return [T.err(`Unknown snippets action "${args[0]}". Use list, run, save or delete.`)];
+    }},
+});
+const TERM_SNIPPETS_BUILTIN = [
+  {name:'triage', cmds:['incidents --owner none', 'incidents --sev critical'], builtin:true},
+  {name:'shift-check', cmds:['analysts --state help', 'incidents --status open --limit 10', 'agents'], builtin:true},
+  {name:'c2-sweep', cmds:['logs type:network dst:198.51.100', 'lookup 198.51.100.77'], builtin:true},
+];
+let termSnippets = (v => Array.isArray(v) ? v.filter(s => isObj(s) && typeof s.name === 'string' && /^[a-z0-9][\w-]{0,29}$/.test(s.name) && Array.isArray(s.cmds)).slice(0, 30).map(s => ({name:s.name, cmds:s.cmds.filter(c => typeof c === 'string').slice(0, 10).map(c => cleanText(c, 300)).filter(Boolean)})).filter(s => s.cmds.length) : [])(store.get('termSnippets', []));
+const termAllSnippets = () => TERM_SNIPPETS_BUILTIN.concat(termSnippets.filter(s => !TERM_SNIPPETS_BUILTIN.some(b => b.name === s.name)));
 const TERM_ALIASES = {inc:'incident', show:'incident', incs:'incidents', ls:'incidents', cls:'clear', '?':'help', man:'help', intel:'lookup', ioc:'lookup', whois:'lookup', nslookup:'lookup', dig:'lookup',
-  grep:'logs', search:'logs', hunt:'logs', team:'analysts', who:'analysts', pb:'playbooks', playbook:'playbooks', act:'actions'};
+  grep:'logs', search:'logs', hunt:'logs', ctx:'context', cd:'context', snippet:'snippets', macro:'snippets', macros:'snippets', team:'analysts', who:'analysts', pb:'playbooks', playbook:'playbooks', act:'actions'};
 const termAlias = n => TERM_ALIASES[n] || n;
 // Words that look like operating-system or response commands get a clear answer instead of "not found"
-const TERM_SHELL = /^(cd|pwd|cat|less|more|head|tail|rm|rmdir|mv|cp|chmod|chown|sudo|su|ssh|scp|curl|wget|bash|sh|zsh|powershell|pwsh|cmd|python|python3|node|perl|nc|ncat|netcat|telnet|ping|traceroute|tracert|ps|kill|pkill|top|netstat|ss|ifconfig|ipconfig|systemctl|service|apt|yum|pip|npm|vi|vim|nano|echo|env|export|set|eval|exec|shutdown|reboot|format|del|mkfs|dd)$/;
+const TERM_SHELL = /^(pwd|cat|less|more|head|tail|rm|rmdir|mv|cp|chmod|chown|sudo|su|ssh|scp|curl|wget|bash|sh|zsh|powershell|pwsh|cmd|python|python3|node|perl|nc|ncat|netcat|telnet|ping|traceroute|tracert|ps|kill|pkill|top|netstat|ss|ifconfig|ipconfig|systemctl|service|apt|yum|pip|npm|vi|vim|nano|echo|env|export|set|eval|exec|shutdown|reboot|format|del|mkfs|dd)$/;
 const TERM_RESPONSE = /^(isolate|block|unblock|quarantine|contain|disable|lock|reset|revoke|purge|wipe|reimage|kill-process)$/;
 
 /* ---------- Errors with guidance */
@@ -314,9 +364,19 @@ function termExecute(line, session){
   }
   if (cmd.perm && !can(cmd.perm)){ logAudit(`Terminal command denied: ${safe}`, null, 'terminal'); return [termDenied(cmd.perm)]; }
   if (p.flags.help || p.flags.h) return TERM_COMMANDS.help.run({args:[name]});
+  const allowed = new Set([...(cmd.opts || []), 'help', 'h', ...(cmd.changes ? ['yes'] : [])]), unknown = Object.keys(p.flags).filter(f => !allowed.has(f));
+  if (unknown.length){
+    const list = [...allowed].filter(f => f !== 'h' && f !== 'help' && f !== 'n');
+    return [T.err(`Unknown option ${unknown.map(f => (f.length === 1 ? '-' : '--') + f).join(', ')} for ${name}.`), T.dim(list.length ? `Options: ${list.map(f => '--' + f).join(' ')}` : 'This command takes no options.'), T.text('Usage: ' + cmd.usage, 'cmd')];
+  }
+  // Inside an incident context, commands that take an incident ID use it when none is given
+  if (session && session.ctx){
+    if (cmd.ctx && !(p.args[0] && incById(p.args[0]))) p.args.unshift(session.ctx);
+    if (name === 'host' && !p.args.length){ const ci = incById(session.ctx); if (ci) p.args.push(ci.host); }
+  }
   let out;
   try { out = cmd.run({args:p.args, flags:p.flags, session}) || []; }
-  catch(e){ out = [T.err('That command failed. Check the syntax with: help ' + name)]; }
+  catch(e){ console.error('Watchfloor terminal:', name, e); out = [T.err('That command failed. Check the syntax with: help ' + name)]; }
   // Read-only commands are audited as run; commands that change data are audited only when confirmed
   if (!cmd.changes || p.flags.yes === true) logAudit(`Terminal: ${safe}`, null, 'terminal');
   return out;

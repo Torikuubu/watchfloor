@@ -136,3 +136,79 @@ function anShiftRows(recs, w){
       carriedAvg:mean(out.map(h => h.carried)), handoverPct:out.length ? signed.length / out.length * 100 : NaN, lateAvg:mean(signed.map(h => h.lateMin)), pendingAvg:mean(out.map(h => h.pendingTasks)), handovers:out.length};
   });
 }
+
+/* ---------- Activity timeline for one person
+   Built from what is recorded: incident activity and notes, escalations,
+   automation requests and approvals, hunting findings, handovers, terminal use,
+   and for the sample history, the owner, containment, escalation and closure times. */
+const ACT_KIND = {assignment:{label:'Assignments', c:'var(--accent)'}, investigation:{label:'Investigation', c:'var(--series-1)'}, note:{label:'Notes & evidence', c:'var(--muted)'},
+  escalation:{label:'Escalations', c:'var(--st-help)'}, response:{label:'Response actions', c:'var(--high)'}, closure:{label:'Closures', c:'var(--st-available)'}, handover:{label:'Handovers', c:'var(--med)'}, terminal:{label:'Terminal', c:'var(--faint)'}};
+function anActivity(p, a, b){
+  const out = [], name = p.name, add = (t, kind, text, inc) => { if (t >= a && t < b) out.push({t, kind, text, inc:inc || null}); };
+  incidents.forEach(i => {
+    (i.timeline || []).forEach(e => {
+      if (e.text === `Assigned to ${name}`) add(e.t, 'assignment', `Assigned ${i.id}: ${i.title}`, i.id);
+      if (e.by !== name || /^Assigned to/.test(e.text)) return;
+      const k = /^Status changed to (Resolved|False positive)|^Closed:|resolved and closed|closed as (a )?false positive/i.test(e.text) ? 'closure' : /^Escalat/.test(e.text) ? 'escalation' : /action|automation/i.test(e.text) ? 'response' : /^Evidence|^Note/.test(e.text) ? 'note' : 'investigation';
+      add(e.t, k, `${i.id}: ${e.text}`, i.id);
+    });
+    (i.notes || []).forEach(n => { if (n.by === name) add(n.t, 'note', `Note on ${i.id}: ${n.text.length > 120 ? n.text.slice(0, 117) + '…' : n.text}`, i.id); });
+    if (i.escalation === p.id && i.escalatedAt) add(i.escalatedAt, 'escalation', `Escalation received: ${i.id} · ${i.title}`, i.id);
+  });
+  HIST_INC.forEach(r => {
+    if (r.owner === p.id){ add(r.ackAt, 'assignment', `Took ${r.id} (${SEV_LABEL[r.sev].toLowerCase()} ${r.cat})`, r.id); add(r.respondAt, 'response', `Contained ${r.id}`, r.id); }
+    if (r.closedBy === p.id) add(r.resolvedAt, 'closure', `${r.status === 'false_positive' ? 'Closed as false positive' : 'Resolved'} ${r.id}${r.closedBy !== r.owner ? ' (taken over at a shift change)' : ''}`, r.id);
+    if (r.esc && r.esc.from === p.id) add(r.esc.t, 'escalation', `Escalated ${r.id} to ${anNameOf(r.esc.to)}`, r.id);
+    if (r.esc && r.esc.to === p.id) add(r.esc.t, 'escalation', `Escalation received: ${r.id} from ${anNameOf(r.esc.from)}`, r.id);
+  });
+  RUNS.forEach(r => { if (r.requestedBy === name) add(r.requestedAt, 'response', `Requested simulated automation ${r.id}: ${r.text}`, r.inc);
+    if (r.approvedBy === name){ const l = r.log.find(x => /^Approved/.test(x.text)); add(l ? l.t : r.requestedAt, 'response', `Approved ${r.id}: ${r.text}`, r.inc); } });
+  huntFindings.forEach(f => { if (f.by === name) add(f.t, 'investigation', `Hunting finding: ${f.title}`, f.inc); });
+  HIST_HANDOVERS.forEach(h => { if (h.signed && h.by === name) add(h.t + (h.lateMin || 0) * MIN, 'handover', `Signed the ${shiftLabel(h.from)} handover (${h.carried} incidents carried over)`); });
+  handovers.forEach(h => { if (h.by === name) add(h.t, 'handover', `Signed the ${h.shift} handover to ${h.to}`); });
+  audit.forEach(e => { if (e.kind === 'terminal' && e.who === name) add(e.t, 'terminal', e.text.replace(/^Terminal: /, '$ ')); });
+  return out.sort((x, y) => y.t - x.t);
+}
+const anNameOf = id => { const p = id && rosterById[id]; return p ? p.name : 'someone'; };
+
+/* ---------- Capacity forecast for the next two shifts: simple averages, not a prediction model */
+function anForecast(recs){
+  const sNow = shiftStartOf(now()), weekAgo = sNow - 7 * 24 * HR, openNow = recs.filter(r => r.live && !r.resolvedAt);
+  return [['C', sNow + 8 * HR], ['A', sNow + 16 * HR]].map(([k, start]) => {
+    const past = []; for (let t = start - 24 * HR; t >= weekAgo; t -= 24 * HR) past.push(t);
+    const per = past.map(t => recs.filter(r => r.created >= t && r.created < t + 8 * HR));
+    const counts = per.map(l => l.length), pts = per.flat().map(loadPts);
+    const avg = mean(counts) || 0, ptsPer = mean(pts) || 0, crew = crewOf(k).length;
+    const hs = HIST_HANDOVERS.filter(h => h.to === k && h.t >= weekAgo);
+    const carryIn = k === 'C' ? openNow.length : Math.round(mean(hs.map(h => h.carried)) || 0);
+    const perAnalyst = crew ? (avg + carryIn) / crew : 0;
+    return {k, start, crew, avg, min:counts.length ? Math.min(...counts) : 0, max:counts.length ? Math.max(...counts) : 0, days:counts.length, ptsPer, carryIn, carryFromNow:k === 'C', perAnalyst,
+      status:perAnalyst <= prefs.capacity * 0.75 ? 'good' : perAnalyst <= prefs.capacity ? 'warning' : 'critical'};
+  });
+}
+
+/* ---------- Where incidents wait (medians per stage) */
+function anBottlenecks(recs, w){
+  const done = recs.filter(r => inWin(r.resolvedAt, w.a, w.b) && r.ackAt && r.respondAt);
+  const stage = (l, f) => median(l.map(f).filter(v => v >= 0)) ;
+  const rows = ['all', ...Object.keys(SEV_LABEL)].map(s => {
+    const l = s === 'all' ? done : done.filter(r => r.sev === s);
+    return {s, n:l.length, owner:stage(l, r => (r.ackAt - r.created) / MIN), contain:stage(l, r => (r.respondAt - r.ackAt) / MIN), resolve:stage(l, r => (r.resolvedAt - r.respondAt) / MIN)};
+  });
+  const appr = RUNS.map(r => { const l = r.log.find(x => /^Approved/.test(x.text)); return l ? (l.t - r.requestedAt) / MIN : null; }).filter(v => v != null);
+  const waitingNow = RUNS.filter(r => r.state === 'pending');
+  const unowned = recs.filter(r => r.live && !r.resolvedAt && !r.owner);
+  return {rows, approval:median(appr), approvals:appr.length, pending:waitingNow.length, pendingOldest:waitingNow.length ? Math.max(...waitingNow.map(r => (now() - r.requestedAt) / MIN)) : NaN,
+    unowned:unowned.length, unownedOldest:unowned.length ? Math.max(...unowned.map(r => (now() - r.created) / MIN)) : NaN};
+}
+
+/* ---------- Open load at the end of each day (total and unassigned) */
+function anLoadTrend(recs, days){
+  const out = [];
+  for (let k = days - 1; k >= 0; k--){
+    const d = new Date(now() - k * 24 * HR); d.setHours(23, 59, 59, 999); const t = Math.min(now(), d.getTime());
+    const open = backlogAt(recs, t);
+    out.push({t, total:open.reduce((s, r) => s + loadPts(r), 0), unassigned:open.filter(r => !r.owner || (!r.live && r.ackAt > t)).reduce((s, r) => s + loadPts(r), 0), n:open.length});
+  }
+  return out;
+}

@@ -418,3 +418,22 @@ Scope: a dedicated Analytics section for SOC managers. The data assessment and m
 | Tests | 10 new tests (38 in total): history well-formed and closed before the live sample, Overview totals derived from the records, Overview and Analytics agree on 7-day volume, shift calendar, filters, per-analyst totals add up, load points, handover carry-over, permissions, every tab and range builds an export. |
 
 Checked in the browser: every tab and range renders with no errors, analyst detail and drill-down, role preview as L2 (own record only, team-level workload) and L1 (no access), Overview comparisons still sensible, phone width with no page overflow.
+
+## Review 2 log
+
+Second-stage review before any new features. Full gap analysis with what
+happened, why it mattered, the change, priority and test for each issue:
+[review-2.md](review-2.md). Architecture assessment: [architecture.md](architecture.md).
+
+| Area | What changed |
+| --- | --- |
+| Persistence | Operational state (incidents with notes, evidence, actions, escalations and activity; alerts; automation runs; agents; seating; ID counters) saved as one versioned snapshot and restored on load, validated record by record. Schema version and migration list for all saved data. Damaged saves are set aside, not deleted. "Not saving" indicator when storage is full or blocked. Saves on every change (debounced) and when the tab closes. Preferences → Data & storage with reset options. Links to incidents that no longer exist give a message instead of an empty panel. |
+| Protecting work | The simulation no longer advances, reassigns or flags incidents that the viewer has worked on or has open. |
+| Notification centre | Needs-attention items derived from the data with stable keys (no repeats, clear themselves), de-duplicated updates, read state kept, links to the right page, permission-aware. |
+| Terminal | Incident context (from the workspace's new Terminal button, or `context`), incident IDs in results are links, Find in output, save output as text, `snippets` (saved command sequences, still permission-checked and audited), unknown options reported with the valid list, failures logged. |
+| Analytics | Activity timeline per analyst (also a short version in the profile panel), capacity outlook for the next two shifts, where incidents wait (stage medians, approval and ownership waits), open workload trend. |
+| Physical SOC | Render on demand, static shadow map, no 3D work while hidden, GPU memory freed on seating changes, pan kept inside the room, arrow-key panning, focus kept in the 2D plan and panel, automatic 2D when WebGL fails or is lost, one definition of "critical" on floor and wall, wall restores your 2D/3D choice and updates in 2D, larger wall text. |
+| Tests | 52 tests (was 38): persistence (round trip, IDs, interrupted runs, damaged save, field validation, migration, newer version, full storage, simulation leaves your work alone, reset), the end-to-end scenario, notification centre, terminal options/context/snippets, forecast and bottlenecks. |
+
+Bugs found and fixed during the review are listed in review-2.md section 9.
+Still to do: review-2.md section 10.

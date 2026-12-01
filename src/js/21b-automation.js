@@ -22,8 +22,10 @@ function newRun(i, x, auto, by, t){
   const r = {id:'RUN-' + (++runSeq), inc:i.id, act:x.id, kind:auto.id, text:x.text, state:auto.approval ? 'pending' : 'running', requestedBy:by, requestedAt:t, log:[{t, text:`Requested by ${by}${auto.approval ? '. Needs approval from a second person.' : '. No approval needed for this action.'}`}]};
   RUNS.unshift(r); return r;
 }
-// Seed: past runs for actions already done, one waiting for approval, one that failed
-(() => {
+// Seed: past runs for actions already done, one waiting for approval, one that failed.
+// When a saved session was restored, its runs are used instead.
+if (WORLD && WORLD.runs){ RUNS.push(...WORLD.runs); runSeq = Math.max(runSeq, WORLD.runSeq, ...WORLD.runs.map(r => +r.id.slice(4))); }
+else (() => {
   incidents.slice().reverse().forEach(i => (i.actions || []).forEach(x => {
     const a = autoFor(x); if (!a || x.state !== 'done') return;
     const t = (x.t || i.created) - 4 * 60e3, by = x.by || 'Watchfloor';

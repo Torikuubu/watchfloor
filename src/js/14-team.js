@@ -169,6 +169,8 @@ function openProfile(id){
       <div><div class="sec-h">Skills</div><div style="display:flex;flex-wrap:wrap;gap:6px">${(SKILLS[a.role] || []).map(s => `<span class="chip">${esc(s)}</span>`).join('')}</div></div>
       <div><div class="sec-h">Active assignments (${open.length})</div><div class="list">${open.map(i => `<button class="item" data-inc="${i.id}"><span class="chip prio-${i.priority}">${i.priority}</span><span class="grow"><span class="title">${esc(i.title)}</span><span class="sub"><span class="mono">${i.id}</span> · ${STATUS[i.status]} · open ${fmtDur(now() - i.created)}${slaBreached(i) ? ' · <b style="color:var(--crit)">past target</b>' : ''}${i.help ? ' · <b style="color:var(--st-help)">help requested</b>' : ''}</span></span></button>`).join('') || '<div class="empty" style="padding:14px">Nothing open.</div>'}</div></div>
       ${owns.length ? `<div><div class="sec-h">Escalations they own (${owns.length})</div><div class="list">${owns.map(i => `<button class="item" data-inc="${i.id}"><span class="chip prio-${i.priority}">${i.priority}</span><span class="grow"><span class="title">${esc(i.title)}</span><span class="sub"><span class="mono">${i.id}</span> · owner ${i.assignee ? esc(analystById[i.assignee].name) : 'unassigned'}</span></span></button>`).join('')}</div></div>` : ''}
+      ${(can('analytics.people') || me().analyst === a.id) ? (act => `<div><div class="sec-h">Recent activity</div>${act.length ? `<ul class="timeline wide act-list" style="max-height:none">${act.slice(0, 6).map(e => `<li style="--c:${ACT_KIND[e.kind].c}"><span class="t mono">${fmtClock(e.t)}</span><span class="m"></span><span><span class="act-k">${ACT_KIND[e.kind].label}</span> ${esc(e.text)}</span></li>`).join('')}</ul>` : '<div class="muted" style="font-size:12.5px">Nothing recorded in the last 24 hours.</div>'}
+        ${can('analytics.view') ? `<button class="link-btn" id="pfActivity">Full activity in Analytics</button>` : ''}</div>`)(anActivity(rosterById[a.id], now() - 24 * HR, now() + 1)) : ''}
       <div class="actions-row">
         ${can('floor.view') ? `<button class="btn" data-locate="${a.desk}">${ICON.pin}Show on floor</button>` : ''}
         <button class="btn" data-presence="${a.id}" ${presenceAttr(a)}>${a.presence === 'away' ? 'Mark at desk' : 'Mark away'}</button>
@@ -177,5 +179,6 @@ function openProfile(id){
       <p class="muted" style="margin:0;font-size:12px">Sample profile. Shift and availability come from Watchfloor's own sample data, not an HR or rota system.</p>
     </div>`;
   $('#drawer [data-close]').addEventListener('click', closeDrawer);
+  const fa = $('#pfActivity'); if (fa) fa.addEventListener('click', () => { closeDrawer(); anFilter.analyst = anCanPeople() ? a.id : 'all'; anTab = 'team'; go('analytics'); });
   $('#drawer').classList.add('open'); $('#scrim').classList.add('on');
 }

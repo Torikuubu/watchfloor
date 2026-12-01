@@ -44,7 +44,8 @@
       <a href="#preferences" data-view="preferences"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Preferences</span></a>
     </nav>
     <div class="rail-foot">
-      <div class="conn" data-tip="Every incident, alert, agent and person in Watchfloor is made-up sample data. No live data source is connected."><i class="dot sim" id="connDot"></i><div class="txt"><b>Simulated data</b><span id="connTxt">No live data source connected</span></div></div>    </div>
+      <div class="conn" data-tip="Every incident, alert, agent and person in Watchfloor is made-up sample data. No live data source is connected."><i class="dot sim" id="connDot"></i><div class="txt"><b>Simulated data</b><span id="connTxt">No live data source connected</span></div></div>
+      <div class="save-state" id="saveState" role="status" hidden></div>    </div>
   </aside>
 
   <div class="main">
@@ -95,7 +96,7 @@
 <aside class="drawer" id="drawer" aria-label="Incident details"></aside>
 <div class="pop" id="notifPop" hidden></div>
 <div class="pop" id="profilePop" hidden role="dialog" aria-label="Profile"></div>
-<div class="wall" id="wall" hidden role="dialog" aria-label="Wall display">
+<div class="wall" id="wall" hidden role="dialog" aria-modal="true" aria-label="Wall display">
   <div class="wall-stage" id="wallStage"><button class="btn sm wall-exit" id="wallExit">Exit wall display</button></div>
   <aside class="wall-side" id="wallSide"></aside>
 </div>

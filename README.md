@@ -36,7 +36,8 @@ scripts/build.mjs  the build (no dependencies)
 scripts/dev.mjs    local dev server with rebuild on change
 scripts/sri.mjs    checks the CDN script hashes in src/index.html
 tests/             unit tests; harness.mjs loads the real src/js code into Node with a stub DOM
-docs/              improvement plan and security model
+docs/              improvement plan, security model, analytics data model,
+                   second-stage review (review-2.md) and architecture notes
 dist/              build output (not committed)
 ```
 
@@ -56,7 +57,8 @@ modules as each area is reworked.
 | Alerts | Wazuh-style alert stream (rule level, rule ID, agent, source IP, tactic). Alerts at level 7 and above can be promoted to incidents. The noisiest-rules table is an expandable section here |
 | Analyst floor | 30 × 20 m SOC in 3D (rotate, pan, zoom, top view, click to fly) and a matching 2D plan. Zones: tiered operations floor, video wall, raised command desk, threat-intelligence pod, incident-response room, briefing room, equipment room with racks. **Colour by People or Workstations** (active, idle, locked, disconnected, unassigned). Click a desk for the analyst, shift, workload and incidents; click a room to inspect it. Facility and room-booking details are labelled sample data |
 | Team & shift | Workforce view: staffing, over-capacity, unassigned P1/P2, escalations and overdue work; workload balance with suggested moves; one-click assign to the best available analyst; analyst profiles with shift, workload, assignments and response times |
-| Preferences | Theme, density, clock format, live simulation, SLA targets, floor options, seating, notifications and Wazuh connection fields |
+| Preferences | Theme, density, clock format, live simulation, SLA targets, floor options, seating, notifications and Wazuh connection fields. **Data & storage** shows what is saved and its size, and can reset the sample data (keeping settings and users) or everything |
+| Notification centre | The bell. **Needs attention** is worked out from the data: critical incidents, unassigned critical or high, past target, help requests, approvals waiting for you, and a reminder when the shift ends without a signed handover. Each appears once and clears itself when resolved. **Updates** lists events (new incidents, escalations, closures) without repeats. Read state is kept; every item opens the right page |
 | Users & roles | Admin-only. Users table (role, MFA, enable/disable), a permissions matrix per role, custom roles and an audit log of every access change |
 | Agent health | Wazuh agents that are disconnected, silent (connected but sending no events), outdated or never connected, with what to check and a one-click incident |
 | Shift handover | Structured template: unresolved incidents with a note each, ongoing investigations, pending actions, observations and recommended next steps. Warns about P1/P2 incidents without a note; signed handovers keep the full record |
@@ -106,6 +108,29 @@ the backend too.
 
 A live simulation (on by default, adjustable in Preferences) adds alerts,
 creates incidents and moves cases along, so the floor changes colour over time.
+It never changes an incident you have worked on or have open.
+
+## What is saved, and where
+
+Everything is saved automatically in **this browser** (`localStorage`), validated
+when it is read back, and versioned so older saves are upgraded:
+
+- incidents with their owners, notes, evidence, response actions, escalations and
+  activity; alerts; automation runs; agent and seating state;
+- preferences, users, roles and audit log, playbooks, handovers and the draft,
+  saved hunts and findings, threat-intel status, terminal history and snippets,
+  notification read state.
+
+A damaged save is set aside (not deleted) and the sample is loaded with a
+message. If storage is full or blocked, the side rail says "Not saving".
+Another browser or device starts from the sample. Nothing leaves the browser.
+
+## What is simulated, and what is not
+
+| Simulated (sample data, labelled on screen) | Real behaviour in the browser |
+| --- | --- |
+| Every incident, alert, agent, person, shift crew and the 14-day history; threat-intel feed; hunting events; Wazuh connection; Teams/Slack delivery; automation results | Correlation rules, incident lifecycle, assignments, notes, evidence, escalations, approvals workflow, analytics calculations, terminal commands, reports and CSV export, persistence, notifications |
+| Roles, permissions, MFA, audit log and two-person approval **as security controls** (browser only; see [security.md](docs/security.md)) | The same rules applied consistently to what the interface lets you do |
 
 ## Tech
 
@@ -121,8 +146,12 @@ creates incidents and moves cases along, so the floor changes colour over time.
    read-only user. Credentials stay on the server and never reach the browser.
 2. Replace the sample data with backend API calls, one view at a time,
    starting with Alerts (Wazuh indexer) and agent status (Wazuh server API).
-3. Persist incidents, notes and seating in a database instead of memory.
-4. Add a README GIF of the 3D floor and an architecture diagram.
+3. Move persistence from the browser to that backend (the snapshot format and
+   validation in `05c-world-store.js` are designed to become the API's shape).
+4. Architecture steps in [docs/architecture.md](docs/architecture.md): ES modules
+   for the pure logic, one state store with named mutations, an escaping
+   template tag.
+5. Open items from the second review: [docs/review-2.md](docs/review-2.md#10-not-done-in-this-round).
 
 ## Security notes
 

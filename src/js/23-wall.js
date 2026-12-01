@@ -2,6 +2,7 @@
    6. Wall display
    ========================================================= */
 let wallOn = false, wallTimer = null, wallFs = false;
+let wallPrevMode = null;
 function openWall(){
   if (!can('floor.view')){ toast('Wall display needs floor access', 'Ask an administrator for "View the analyst floor".', 'var(--crit)'); return; }
   closeDrawer(); closeProfile(); $('#notifPop').hidden = true;
@@ -9,6 +10,7 @@ function openWall(){
   wallOn = true;
   $('#wall').hidden = false;
   $('#wallStage').appendChild($('#stage'));
+  wallPrevMode = floorMode;
   if (!F3.failed) floorMode = '3d';
   $('#floor2d').hidden = floorMode !== '2d'; $('#floor3d').hidden = floorMode !== '3d'; $('#labels').hidden = floorMode !== '3d';
   if (floorMode === '3d' && init3D()){ resize3D(); start3D(); flyTo(F3.home.pos, F3.home.target, 1.2); }
@@ -22,6 +24,7 @@ function openWall(){
 function closeWall(){
   if (!wallOn) return;
   wallOn = false; clearInterval(wallTimer);
+  if (wallPrevMode) floorMode = F3.failed ? '2d' : wallPrevMode;
   $('#view-floor .floor').prepend($('#stage'));
   $('#wall').hidden = true;
   try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch(e){}

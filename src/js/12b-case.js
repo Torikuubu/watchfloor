@@ -12,9 +12,10 @@ const NEXT_STEP = {new:['triage','Start triage'], triage:['in_progress','Start i
 const ACTION_STATE = {planned:'Planned', in_progress:'In progress', done:'Done', skipped:'Not needed'};
 const VERDICT_TONE = {'Malicious':'var(--crit)', 'Compromised':'var(--crit)', 'Compromised host':'var(--crit)', 'Suspicious':'var(--high)', 'At risk':'var(--high)', 'Benign':'var(--st-available)'};
 
-function logActivity(i, text, c, by){ i.timeline.push({t:now(), text, c:c || 'var(--accent)', by:by || meName()}); i.updated = now(); }
+function logActivity(i, text, c, by){ i.timeline.push({t:now(), text, c:c || 'var(--accent)', by:by || meName()}); i.updated = now(); if (!by || by === meName()) i.userTouched = true; saveWorld(); }
 
 function openCase(id, close){
+  if (!incidents.some(x => x.id === id)){ toast(`${id} is not in the current data`, 'It came from an earlier sample session that has since been reset.', 'var(--med)'); return; }
   if (!incidents.some(i => i.id === id)) return;
   closeDrawer();
   pushNav();
@@ -93,6 +94,7 @@ function renderCase(){
     <div class="actions-row case-actions">
       <select class="select" id="cAssign" aria-label="Owner" ${cA && isOpen(i) ? '' : 'disabled'}><option value="">Unassigned</option>${ANALYSTS.map(x => `<option value="${x.id}" ${x.id === i.assignee ? 'selected' : ''}>${esc(x.name)} · ${x.tier} · ${openFor(x.id).length} open${x.presence === 'away' ? ' · away' : ''}</option>`).join('')}</select>
       <select class="select" id="cEscalate" aria-label="Escalation owner" ${cU ? '' : 'disabled'}><option value="">No escalation</option>${ANALYSTS.filter(x => /L3|Lead|Hunt/.test(x.tier)).map(x => `<option value="${x.id}" ${x.id === i.escalation ? 'selected' : ''}>Escalate to ${esc(x.name)} · ${esc(x.role)}</option>`).join('')}</select>
+      ${can('terminal.use') ? `<button class="btn" id="cTerm" data-tip="Open the analyst terminal with ${i.id} as context">${ICON.terminal}Terminal</button>` : ''}
       ${isOpen(i) && next ? `<button class="btn primary" id="cNext" ${next[0] ? (cU ? '' : 'disabled') : (cC ? '' : 'disabled')}>${next[1]}</button>` : ''}
       ${isOpen(i) && next && next[0] ? `<button class="btn" id="cCloseBtn" ${cC ? '' : 'disabled'}>Close incident</button>` : ''}
       ${isOpen(i) ? `<button class="btn" id="cHelp" ${cU ? '' : 'disabled'}>${ICON.hand}${i.help ? 'Clear help request' : 'Request help'}</button>` : `<button class="btn" id="cReopen" ${cC ? '' : 'disabled'}>Reopen</button>`}
@@ -180,6 +182,7 @@ function renderCase(){
     toast(`${i.id} closed`, CLOSE_REASONS[i.closure.reason], 'var(--st-available)');
     renderCase();
   });
+  on('#cTerm', 'click', () => termOpenFor(i.id));
   $$('[data-run-act]', root).forEach(b => b.addEventListener('click', () => { requestRun(i, i.actions.find(y => y.id === b.dataset.runAct)); renderCase(); }));
   $$('[data-act]', root).forEach(sel => sel.addEventListener('change', () => {
     const x = i.actions.find(y => y.id === sel.dataset.act); if (!x) return;

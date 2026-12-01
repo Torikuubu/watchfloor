@@ -2,6 +2,8 @@
    Refresh loop
    ========================================================= */
 function refresh(){
+  saveWorld();
+  renderBell();
   const open = incidents.filter(isOpen);
   $('#navInc').textContent = open.length;
   $('#navInc').classList.toggle('hot', open.some(i => i.severity === 'critical' || slaBreached(i)));
@@ -27,7 +29,8 @@ function refresh(){
   else if (current === 'alerts') alRows();
   else if (current === 'team') teamRows();
   else if (current === 'floor') floorRefresh();
-  if (F3.ready && current !== 'floor') updateFloor3D();
+  if (F3.ready && current !== 'floor'){ if (F3.running) updateFloor3D(); else F3.stale = true; }
+  if (wallOn && current !== 'floor') floorRefresh();
 }
 // keep SLA countdowns fresh without re-rendering everything
 setInterval(() => {
