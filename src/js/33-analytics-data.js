@@ -55,9 +55,6 @@ function anMatch(r, f){
   if (f.team !== 'all' && (!who || who.team !== f.team)) return false;
   return true;
 }
-const inWin = (t, a, b) => t != null && t >= a && t < b;
-const mean = l => l.length ? l.reduce((s, x) => s + x, 0) / l.length : NaN;
-const median = l => { if (!l.length) return NaN; const s = l.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 // Core metrics for one window
 function anStats(recs, a, b){
   const opened = recs.filter(r => inWin(r.created, a, b));
@@ -72,15 +69,12 @@ function anStats(recs, a, b){
     mtta:mean(acked.map(r => (r.ackAt - r.created) / MIN)), mttr:mean(responded.map(r => (r.respondAt - r.created) / MIN)), ttr:median(resolved.map(resMin)),
     sla:resolved.length ? withinSla.length / resolved.length * 100 : NaN, lateResolved, openedList:opened, resolvedList:resolved, escList:esc};
 }
-const backlogAt = (recs, t) => recs.filter(r => r.created <= t && (!r.resolvedAt || r.resolvedAt > t));
 function anBuckets(range){
   const w = anWindow(range), step = range === 'shift' ? HR : range === '24h' ? 2 * HR : range === '7d' ? 12 * HR : 24 * HR;
   const n = Math.max(1, Math.ceil(w.len / step)), out = [];
   for (let k = 0; k < n; k++){ const a = w.b - (n - k) * step; out.push({a, b:a + step}); }
   return {w, step, buckets:out};
 }
-const fmtMin = m => isFinite(m) ? fmtDur(m * MIN).trim() : '—';
-const pctTxt = v => isFinite(v) ? Math.round(v) + '%' : '—';
 const bucketLabel = (t, step) => { const d = new Date(t); return step >= 24 * HR ? d.toLocaleDateString([], {weekday:'short', day:'numeric'}) : step >= 12 * HR ? d.toLocaleDateString([], {weekday:'short'}) + ' ' + String(d.getHours()).padStart(2, '0') + 'h' : String(d.getHours()).padStart(2, '0') + ':00'; };
 
 /* ---------- People (needs analytics.people) */

@@ -52,12 +52,20 @@
 
 Each step leaves the app working and publishable.
 
-1. **ES modules for the pure parts first.** *In progress:* `src/domain` holds
-   formatting (`esc`, `fmtDur`, ...), validation primitives (`cleanText`,
-   `clampInt`, `httpUrl`, ...) and the relationship-map layout engine;
+1. **ES modules for the pure parts first.** *In progress.* `src/domain` now holds:
+   formatting (`esc`, `fmtDur`, ...); validation primitives (`cleanText`,
+   `clampInt`, `httpUrl`, ...); analytics statistics (`mean`, `median`,
+   `backlogAt`, ...); shift arithmetic with the shift start and reference time
+   passed in (`shiftStartAt`, `shiftKeyAt`, `shiftWindowAt`; the app keeps
+   `shiftOf` and friends as thin wrappers over Preferences); the terminal parser
+   and secret redaction; the relationship vocabulary and graph operations
+   (`relFilter`, `relPath`); and the relationship-map layout engine.
    `tests/domain.test.mjs` imports them directly and checks they stay free of
-   browser and app globals. Next: roster and shifts, sample history, analytics,
-   the terminal interpreter, the relationship model. Turn `01-utils`, `01b-validate`,
+   browser and app globals. Still in `src/js` because they read app state: the
+   sample-data generators, the analytics record builders, the terminal command
+   registry and the code that builds the relationship graph from incidents.
+   Those move with step 2 (one state store), when state is passed in rather
+   than read from globals. Turn `01-utils`, `01b-validate`,
    `05b-roster`, `06-data-history`, `33-analytics-data` and the terminal
    interpreter into modules with explicit `import`/`export`. Tests import them
    directly; `eval` is no longer needed for them. Publishing still needs one

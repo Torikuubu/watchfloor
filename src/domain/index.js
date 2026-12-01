@@ -3,4 +3,8 @@
    see scripts/build.mjs. */
 export * from './format.js';
 export * from './validate.js';
+export * from './stats.js';
+export * from './shifts.js';
+export * from './terminal-parse.js';
+export * from './relations-graph.js';
 export * from './relmap-layout.js';

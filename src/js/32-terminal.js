@@ -5,7 +5,7 @@
    and every command is checked against the signed-in role.
 
    Layers, so a server-side, isolated executor can replace the local one later:
-     termParse(line)        text -> {name, args, flags}          (pure)
+     termParse(line)        text -> {name, args, flags}          (pure; src/domain/terminal-parse.js)
      TERM_COMMANDS          registry: permission, help, run()     (run returns data, never DOM)
      termExecute(line, s)   permission check + audit + run        (the trust boundary)
      termRender(blocks)     data -> DOM using textContent only    (32b-terminal-ui.js)
@@ -14,27 +14,7 @@
    runs it in a sandbox and returns the same block format.
    ========================================================= */
 
-/* ---------- Parsing */
-// Splits on spaces, keeps "quoted strings" together, and reads --flag value / --flag=value / -f
-function termParse(line){
-  const toks = [], re = /"([^"]*)"|'([^']*)'|(\S+)/g; let m;
-  const src = cleanText(line, 500);
-  while ((m = re.exec(src))) toks.push(m[1] ?? m[2] ?? m[3]);
-  const name = (toks.shift() || '').toLowerCase(), args = [], flags = {};
-  for (let k = 0; k < toks.length; k++){
-    const t = toks[k];
-    const lf = t.match(/^--([a-z][\w-]*)(?:=(.*))?$/i), sf = t.match(/^-([a-z])$/i);
-    if (lf){
-      const key = lf[1].toLowerCase();
-      if (lf[2] !== undefined) flags[key] = lf[2];
-      else if (k + 1 < toks.length && !/^--?[a-z]/i.test(toks[k + 1])) flags[key] = toks[++k];
-      else flags[key] = true;
-    } else if (sf) flags[sf[1].toLowerCase()] = true;
-    else args.push(t);
-  }
-  return {name, args, flags};
-}
-const termDur = s => { const m = String(s || '').match(/^(\d{1,4})(m|h|d)$/i); return m ? +m[1] * {m:MIN, h:HR, d:24 * HR}[m[2].toLowerCase()] : null; };
+/* ---------- Parsing: termParse, termDur and termRedact are in src/domain/terminal-parse.js */
 const termAgo = t => t ? fmtDur(now() - t).trim() + ' ago' : '—';
 const termTime = t => t ? new Date(t).toLocaleString([], {month:'short', day:'2-digit', hour:'2-digit', minute:'2-digit', hour12:!prefs.h24}) : '—';
 const termLimit = (f, d) => clampInt(f.limit ?? f.n, 1, 200, d);
@@ -350,7 +330,6 @@ function termDid(word, list){ const s = suggestFrom(String(word).toLowerCase(), 
 /* ---------- Execution: the trust boundary */
 let termHistory = (v => Array.isArray(v) ? v.filter(x => typeof x === 'string').map(x => cleanText(x, 500)).filter(Boolean).slice(-100) : [])(store.get('termHistory', []));
 // Anything that looks like a secret is masked before it is stored or audited
-const termRedact = s => s.replace(/((?:password|passwd|pwd|secret|token|api[-_]?key|key)\s*[=:]\s*)\S+/gi, '$1***').replace(/\b(?:eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]+|[A-Za-z0-9+/]{40,}={0,2})\b/g, '***');
 function termExecute(line, session){
   const raw = cleanText(line, 500); if (!raw) return [];
   const safe = termRedact(raw);

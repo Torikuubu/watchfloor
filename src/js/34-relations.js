@@ -9,15 +9,6 @@
      inferred   derived from reference data or logs (asset inventory, sightings)
      suspected  suggested by Watchfloor between two incidents; needs review
    ========================================================= */
-const REL_TYPES = {incident:'Incident', alert:'Alert', user:'User or account', host:'Host', ip:'IP address', domain:'Domain or URL', hash:'File or hash', other:'Other indicator'};
-const REL_STATUS = {confirmed:'Confirmed', inferred:'Inferred', suspected:'Suspected'};
-const REL_KIND = {contains:'contains alert', affects:'affects host', involves:'involves user', indicator:'has indicator', raisedOn:'raised on', source:'source address', primaryUser:'primary user',
-  seenOn:'seen on', connected:'connected to', related:'related incident'};
-const REL_WINDOW = 72 * HR;              // suggestions only between incidents opened this close together
-const REL_STRONG = ['Malicious', 'Compromised', 'Compromised host'];
-const IOC_NODE = t => /^IP/i.test(t) ? 'ip' : /^(Domain|URL|Sender)/i.test(t) ? 'domain' : /SHA|MD5|^File/i.test(t) ? 'hash' : /^Account/i.test(t) ? 'user' : /^Host/i.test(t) ? 'host' : 'other';
-const isPrivateIp = v => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(v);
-const relKey = (type, v) => type + ':' + String(v).trim().toLowerCase();
 
 function relIndex(){
   const nodes = new Map(), edges = new Map();
@@ -81,8 +72,6 @@ function relIndex(){
 }
 
 /* ---------- Views (subgraphs) */
-const relGraph = () => ({nodes:new Map(), edges:new Map(), capped:[]});
-function relAdd(g, idx, edgeIds){ edgeIds.forEach(id => { const e = idx.edges.get(id); if (!e) return; g.edges.set(id, e); [e.a, e.b].forEach(n => { if (!g.nodes.has(n)) g.nodes.set(n, idx.nodes.get(n)); }); }); }
 function relIncidentView(idx, incId){
   const g = relGraph(), root = relKey('incident', incId);
   if (!idx.nodes.has(root)) return g;
@@ -152,26 +141,6 @@ function relDerived(n){
 }
 
 /* ---------- Filtering and paths */
-function relFilter(g, f){
-  const out = relGraph(); out.root = g.root; out.capped = g.capped;
-  const okNode = n => f.types.includes(n.type) && (n.type !== 'incident' || f.sev === 'all' || n.sev === f.sev || n.id === g.root) && (!n.t || n.type !== 'incident' || n.t >= f.since || n.id === g.root);
-  g.nodes.forEach((n, id) => { if (okNode(n)) out.nodes.set(id, n); });
-  g.edges.forEach((e, id) => { if (out.nodes.has(e.a) && out.nodes.has(e.b) && f.status.includes(e.status) && (f.rel === 'all' || e.rel === f.rel) && (e.t >= f.since || e.rel === 'primaryUser')) out.edges.set(id, e); });
-  // drop nodes left without any connection, except the incident being investigated
-  const linked = new Set(); out.edges.forEach(e => { linked.add(e.a); linked.add(e.b); });
-  out.nodes.forEach((n, id) => { if (!linked.has(id) && id !== g.root && n.type !== 'incident') out.nodes.delete(id); });
-  return out;
-}
-function relPath(g, from, to){
-  if (!g.nodes.has(from) || !g.nodes.has(to)) return null;
-  const adj = new Map(); g.edges.forEach(e => { [[e.a, e.b], [e.b, e.a]].forEach(([x, y]) => { if (!adj.has(x)) adj.set(x, []); adj.get(x).push([y, e.id]); }); });
-  const prev = new Map([[from, null]]), q = [from];
-  while (q.length){ const x = q.shift(); if (x === to) break; (adj.get(x) || []).forEach(([y, eid]) => { if (!prev.has(y)){ prev.set(y, [x, eid]); q.push(y); } }); }
-  if (!prev.has(to)) return null;
-  const nodes = [to], edgesOut = []; let c = to;
-  while (prev.get(c)){ const [p, eid] = prev.get(c); edgesOut.unshift(eid); nodes.unshift(p); c = p; }
-  return {nodes, edges:edgesOut};
-}
 
 /* ---------- Analyst review of incident links (stored on both incidents, logged on both) */
 function relReview(aId, bId, status, reason){

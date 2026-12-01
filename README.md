@@ -31,7 +31,8 @@ any static host (for GitHub Pages, publish the `dist/` folder from a workflow).
 ```text
 src/index.html     page template (markup only) with build markers
 src/styles/*.css   styles, concatenated in file-name order
-src/domain/*.js    pure logic as ES modules (formatting, validation, relationship-map layout);
+src/domain/*.js    pure logic as ES modules (formatting, validation, statistics, shift arithmetic,
+                   terminal parsing and redaction, relationship graph and map layout);
                    no DOM or app state, imported directly by tests, shared with the API later
 src/js/*.js        application code, concatenated in file-name order inside one
                    private scope (an IIFE), so nothing leaks into globals; every
