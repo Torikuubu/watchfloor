@@ -1,0 +1,42 @@
+/* ---------- back button, sidebar toggle, filters meta */
+.back-btn{display:inline-flex;align-items:center;gap:4px;height:32px;padding:0 10px 0 6px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--muted);font:inherit;font-size:12.5px;font-weight:500;white-space:nowrap;max-width:190px;flex:none}
+.back-btn:hover{color:var(--fg);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.back-btn svg{width:16px;height:16px}
+.back-btn span{overflow:hidden;text-overflow:ellipsis}
+.rail{position:relative}
+.rail-toggle{position:absolute;top:22px;right:-13px;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);display:grid;place-items:center;opacity:0;transition:opacity .15s;z-index:45;box-shadow:0 2px 6px rgba(0,0,0,.25);padding:0}
+.rail:hover .rail-toggle,.rail-toggle:focus-visible{opacity:1}
+.rail-toggle:hover{color:var(--fg);border-color:var(--accent)}
+.rail-toggle svg{width:14px;height:14px;transition:transform .2s}
+.app.collapsed .rail-toggle svg{transform:rotate(180deg)}
+.fmeta{font-size:12.5px;color:var(--muted);margin-top:-6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fmeta b{color:var(--fg);font-variant-numeric:tabular-nums}
+
+/* ---------- custom dropdowns (replace native select look) */
+.dd{position:relative;display:inline-flex;min-width:0;vertical-align:middle;max-width:100%}
+.dd-native{position:absolute!important;inset:0;opacity:0;pointer-events:none;width:1px!important;height:1px!important;min-width:0!important}
+.dd-btn{height:36px;display:inline-flex;align-items:center;gap:8px;width:100%;padding:0 10px 0 12px;border:1px solid var(--line);background:var(--surface-2);border-radius:8px;color:var(--fg);font:inherit;font-size:13.5px;text-align:left;white-space:nowrap;cursor:pointer}
+.dd-btn:hover{border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.dd-btn[aria-expanded="true"]{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.dd-btn:disabled{opacity:.5;cursor:not-allowed;border-color:var(--line)}
+.dd-btn .lbl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dd-btn svg{width:14px;height:14px;color:var(--muted);flex:none;transition:transform .15s}
+.dd-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
+.dd-menu{position:fixed;z-index:200;background:var(--surface);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:6px;display:flex;flex-direction:column;gap:4px;max-height:340px;min-width:180px;max-width:min(380px,calc(100vw - 16px))}
+.dd-menu .dd-search{height:32px;width:100%}
+.dd-list{overflow:auto;display:flex;flex-direction:column;gap:1px;outline:none;min-height:0}
+.dd-opt{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:6px;border:0;background:none;color:var(--fg);font:inherit;font-size:13.5px;text-align:left;cursor:pointer;width:100%;flex:none}
+.dd-opt:hover,.dd-opt.active{background:var(--surface-2)}
+.dd-opt[aria-selected="true"]{color:var(--accent);font-weight:600}
+.dd-opt[aria-selected="true"]::after{content:"";margin-left:auto;width:10px;height:5px;border-left:2px solid currentColor;border-bottom:2px solid currentColor;transform:rotate(-45deg) translateY(-2px);flex:none}
+.dd-opt:disabled{color:var(--faint);cursor:not-allowed;background:none}
+.dd-empty{padding:8px 10px;color:var(--muted);font-size:12.5px}
+.setting .dd{width:220px}
+.field .dd,.pop .dd{width:100%}
+.stage-top .dd-btn{height:34px;background:color-mix(in srgb,var(--surface) 88%,transparent);backdrop-filter:blur(8px)}
+
+/* ---------- hover labels */
+.tip{position:fixed;z-index:300;max-width:280px;padding:6px 9px;border-radius:6px;background:var(--fg);color:var(--bg);font-size:12px;font-weight:500;line-height:1.4;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.3);white-space:pre-line;opacity:0;transition:opacity .12s}
+.tip.on{opacity:1}
+.dot.sim{background:var(--med)}
+

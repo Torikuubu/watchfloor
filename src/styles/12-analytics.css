@@ -1,0 +1,40 @@
+/* ---------- Analytics */
+.an-tabs{margin:14px 0 12px;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.an-tabs button{white-space:nowrap;flex:none}
+.an-filters .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.an-filters .seg button{white-space:nowrap;flex:none}
+.an-filters{margin-bottom:16px}
+.an-filters .card-b{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:14px}
+.an-filters .select{max-width:230px}
+.an-kpis{grid-template-columns:repeat(auto-fill,minmax(160px,1fr));margin-bottom:16px}
+.an-kpi{cursor:default}
+.an-kpi .delta{font-size:11.5px;margin-top:4px}
+.an-body .grid{margin-top:0}
+.an-tbl td,.an-tbl th{white-space:nowrap}
+.an-tbl tr.sel td{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.tbl .num,.an-tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+.an-tbl .prog{min-width:170px}
+.an-tbl .prog-h{display:none}
+.an-mix{display:flex;width:90px;height:8px;border-radius:4px;overflow:hidden;gap:2px;background:var(--line-soft)}
+.an-mix i{display:block;height:100%}
+.an-cov{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.an-cov div{border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:flex;flex-direction:column}
+.an-cov b{font-family:'Space Grotesk',sans-serif;font-size:22px}
+.an-cov span{font-size:12px;color:var(--muted)}
+.an-alert{border-color:color-mix(in srgb,var(--crit) 45%,var(--line));margin-bottom:16px}
+.an-person{margin-bottom:16px;border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.bar-row.flag .bt .cur{background:var(--series-2)}
+.bar-row.flag .bl::after{content:" ⚑";color:var(--series-2)}
+.an-matrix{border-collapse:separate;border-spacing:4px;width:100%}
+.an-matrix th{font-size:12px;font-weight:500;color:var(--muted);text-align:left;white-space:nowrap}
+.an-matrix thead th{text-align:center}
+.an-matrix td{padding:0}
+.an-matrix .hc{width:100%;min-width:34px;height:34px;border:0;border-radius:6px;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;color:var(--fg)}
+.an-matrix .hc.h0{background:var(--surface-2);color:var(--faint);cursor:default}
+.an-matrix .hc.h4,.an-matrix .hc.h5{color:#fff}
+.an-days .hc{height:26px}
+@media (max-width:760px){
+  .an-filters .select{max-width:none;flex:1 1 140px}
+  .an-filters .right{margin-left:0!important;width:100%}
+  .an-cov b{font-size:18px}
+}

@@ -1,0 +1,46 @@
+/* Layout: fixed left rail + top bar; content views swap by hash; floor view is a full-bleed 3D/2D stage with a right detail panel. Dark-first, like a real SOC watch floor. */
+:root{
+  --bg:#0A0E15; --surface:#111722; --surface-2:#161E2C; --surface-3:#1E2839; --line:#243047; --line-soft:#1A2333;
+  --fg:#E6EBF4; --muted:#8C97AC; --faint:#5F6B82;
+  --accent:#7AA2FF; --accent-ink:#0A0E15; --accent-soft:rgba(122,162,255,.14);
+  --crit:#FF4D5E; --high:#FF8A3D; --med:#F2C14E; --low:#62C6EE;
+  --st-critical:#FF4D5E; --st-help:#C084FC; --st-working:#F5B03C; --st-available:#34D399; --st-away:#7C879C; --st-empty:#3A4458;
+  --shadow:0 18px 40px rgba(0,0,0,.45);
+  --font-display:"Space Grotesk", ui-sans-serif, system-ui, "Segoe UI", sans-serif;
+  --font-body:"Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  color-scheme:dark;
+}
+@media (prefers-color-scheme: light){
+  :root:not([data-theme="dark"]){
+    --bg:#EEF1F6; --surface:#FFFFFF; --surface-2:#F4F6FA; --surface-3:#E7EBF2; --line:#D5DCE7; --line-soft:#E6EAF1;
+    --fg:#111827; --muted:#56627A; --faint:#8792A8;
+    --accent:#3D63DD; --accent-ink:#FFFFFF; --accent-soft:rgba(61,99,221,.10);
+    --crit:#D92D42; --high:#D9651C; --med:#A97B0A; --low:#1C8DBE;
+    --st-critical:#E23347; --st-help:#9B4DE0; --st-working:#D98A0B; --st-available:#14A06A; --st-away:#7A8599; --st-empty:#C3CAD6;
+    --shadow:0 18px 40px rgba(20,30,50,.14);
+    color-scheme:light;
+  }
+}
+:root[data-theme="light"]{
+  --bg:#EEF1F6; --surface:#FFFFFF; --surface-2:#F4F6FA; --surface-3:#E7EBF2; --line:#D5DCE7; --line-soft:#E6EAF1;
+  --fg:#111827; --muted:#56627A; --faint:#8792A8;
+  --accent:#3D63DD; --accent-ink:#FFFFFF; --accent-soft:rgba(61,99,221,.10);
+  --crit:#D92D42; --high:#D9651C; --med:#A97B0A; --low:#1C8DBE;
+  --st-critical:#E23347; --st-help:#9B4DE0; --st-working:#D98A0B; --st-available:#14A06A; --st-away:#7A8599; --st-empty:#C3CAD6;
+  --shadow:0 18px 40px rgba(20,30,50,.14);
+  color-scheme:light;
+}
+
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums}
+.muted{color:var(--muted)}
+h1,h2,h3{font-family:var(--font-display);text-wrap:balance;margin:0}
+

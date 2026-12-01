@@ -1,0 +1,139 @@
+# Watchfloor
+
+A SOC operations platform prototype. It covers incidents, alerts, agent health,
+detection coverage, playbooks, shift handover and team workload, plus a 3D and
+2D view of the analyst room. Each desk shows a status light, so a shift lead can
+see at a glance who is handling what and who needs help.
+
+> **All data is simulated.** Every analyst, host, IP address, incident, alert and
+> chart is made-up sample data, and the app says so on screen. No live security
+> data source is connected. Wazuh integration is a planned future phase. Do not
+> commit real names, hostnames, IPs, alerts or screenshots from a production SOC.
+
+## Run it
+
+Requires Node.js 22 or later. There are no npm dependencies to install.
+
+```sh
+npm run dev      # builds, serves http://127.0.0.1:5173 and rebuilds when src/ changes
+npm run build    # writes dist/index.html (standalone page) and dist/artifact.html
+npm test         # unit tests (Node's built-in test runner, no dependencies)
+npm run check    # build + syntax check + unit tests: run before every commit
+npm run sri      # re-check the Subresource Integrity hashes of the CDN scripts
+```
+
+`dist/index.html` is a single self-contained page. Open it directly or host it on
+any static host (for GitHub Pages, publish the `dist/` folder from a workflow).
+
+## Project layout
+
+```text
+src/index.html     page template (markup only) with build markers
+src/styles/*.css   styles, concatenated in file-name order
+src/js/*.js        application code, concatenated in file-name order inside one
+                   private scope (an IIFE), so nothing leaks into globals
+scripts/build.mjs  the build (no dependencies)
+scripts/dev.mjs    local dev server with rebuild on change
+scripts/sri.mjs    checks the CDN script hashes in src/index.html
+tests/             unit tests; harness.mjs loads the real src/js code into Node with a stub DOM
+docs/              improvement plan and security model
+dist/              build output (not committed)
+```
+
+The numeric prefix on each file sets its load order. Data files (`03`–`06`) come
+before logic, views come after, and `99-boot.js` starts the app. This is the
+first step of the module split described in
+[docs/improvement-plan.md](docs/improvement-plan.md). Files move to real ES
+modules as each area is reworked.
+
+## What's inside
+
+| View | What it does |
+| --- | --- |
+| Overview | Three sections: **Right now** (open, critical and high, past SLA, unassigned, needs-attention list, floor and agent status), **Trends** (incidents or alerts over time against the previous period, incidents by MITRE tactic, alert-arrival heatmap) and **Performance** (acknowledge and resolve targets, analyst workload against capacity). Filters for time range and severity |
+| Incidents | Filterable list with severity and **priority** (severity combined with asset criticality). Quick-look drawer, plus **Open investigation** for the full workspace |
+| Investigation workspace | One page per incident: lifecycle, owner and escalation owner, respond and resolve targets, the story, correlated alerts with the reason each was linked, response actions (containment and remediation) with states, playbook, affected users and systems, IOCs, evidence, and an activity log recording who did what. Closing requires a reason and lessons learned |
+| Alerts | Wazuh-style alert stream (rule level, rule ID, agent, source IP, tactic). Alerts at level 7 and above can be promoted to incidents. The noisiest-rules table is an expandable section here |
+| Analyst floor | 30 × 20 m SOC in 3D (rotate, pan, zoom, top view, click to fly) and a matching 2D plan. Zones: tiered operations floor, video wall, raised command desk, threat-intelligence pod, incident-response room, briefing room, equipment room with racks. **Colour by People or Workstations** (active, idle, locked, disconnected, unassigned). Click a desk for the analyst, shift, workload and incidents; click a room to inspect it. Facility and room-booking details are labelled sample data |
+| Team & shift | Workforce view: staffing, over-capacity, unassigned P1/P2, escalations and overdue work; workload balance with suggested moves; one-click assign to the best available analyst; analyst profiles with shift, workload, assignments and response times |
+| Preferences | Theme, density, clock format, live simulation, SLA targets, floor options, seating, notifications and Wazuh connection fields |
+| Users & roles | Admin-only. Users table (role, MFA, enable/disable), a permissions matrix per role, custom roles and an audit log of every access change |
+| Agent health | Wazuh agents that are disconnected, silent (connected but sending no events), outdated or never connected, with what to check and a one-click incident |
+| Shift handover | Structured template: unresolved incidents with a note each, ongoing investigations, pending actions, observations and recommended next steps. Warns about P1/P2 incidents without a note; signed handovers keep the full record |
+| Detection coverage | **Illustrative** MITRE ATT&CK coverage (sample rule counts, not measured from Wazuh). Matrix, gap list and per-tactic views; filters for status, tactic, search and last-triggered window, and every percentage is computed over the filtered techniques. Gaps are ranked by impact and recent activity |
+| Playbooks & automation | Step-by-step checklists per incident type, ticked off inside each incident and editable by permitted roles. **Automation runs (simulated)**: block, isolate, disable account, reset password and remove mail can be "run" from matching response actions. Nothing outside the page changes; actions affecting people or hosts need a second person to approve; every run is logged on the incident |
+| Threat intelligence | Sample indicator feed merged with incident IOCs: type, verdict, confidence, source, first and last seen, sightings in alerts and hunting events. Mark false positive, expire or reactivate; hunt for any indicator in one click |
+| Threat hunting | Query ~700 sample host events (`field:value`, `-exclude`, `"phrase"`), hourly histogram, click any value to pivot, top hosts and users, saved queries, and findings that can become incidents |
+| Analyst terminal | A command line for investigation over the sample data: `incidents`, `incident`, `alerts`, `host`, `user`, `lookup` (IP, domain or file hash), `logs`, `analysts`, `agents`, `playbooks`, plus `assign`, `note` and `run` (simulated automation) that need `--yes` and the right role. A full page, or a panel docked under any page (Ctrl+`). Several sessions, history, Tab completion, links into the matching pages. No operating-system shell; every command is checked against the role and written to the audit log |
+| Analytics | Separate from the Overview, in four tabs with one filter bar (date range, analyst, team, shift, severity, status) and CSV export. **Operations:** volume, MTTA, MTTR (respond), SLA compliance, backlog and ageing, escalations, categories and coverage gaps, compared with the previous period. **Team performance:** per-analyst assigned, resolved, open, overdue, response times, escalations, severity mix and complexity, with a detail view per analyst. **Workload:** open load weighted by severity and complexity, imbalance flags, unassigned critical incidents, severity × complexity matrix, load across shifts. **Shifts:** activity per shift, carry-over, handover completion, escalations across shifts. Charts drill down to the incidents behind them. Named performance needs its own permission. Data model: [docs/analytics.md](docs/analytics.md) |
+| Reports | Incident summary, response performance, analyst workload, detection coverage and shift activity for this shift, 24 hours or 7 days. Preview as a document, then download or copy CSV, or copy as plain text |
+| Teams & Slack | Preferences tab to choose channels and events (critical incidents, help requests, SLA breaches, agents down, handovers), with a message preview and a simulated delivery log |
+| Wall display | Full-screen, auto-rotating 3D floor with large live counters, for a TV in the SOC |
+
+Most summary cards and chart rows are clickable and open the matching filtered
+list. Examples: "SLA breaches" opens breached incidents, a MITRE tactic opens its
+incidents, a noisy rule opens its alerts, and a desk on the mini floor opens
+that desk in the 3D room.
+
+The profile menu (top right) has your status, a Light/Dark/System switch,
+shortcuts, and **Preview as another user** so an admin can check what each role
+sees. The sun/moon button next to it toggles the theme in one click.
+
+### Roles
+
+| Role | Can do |
+| --- | --- |
+| Administrator | Everything, including users, roles and the Wazuh connection. Always keeps every permission |
+| SOC manager | Assign work, close incidents, edit SLA targets, manage seating |
+| Incident responder (L3) | Work, assign and close incidents |
+| SOC analyst (L2) | Work and close incidents |
+| Triage analyst (L1) | Triage, open incidents and escalate. Cannot assign or close |
+| Read-only viewer | View dashboards, incidents, floor and team |
+
+Admins can change any role's permissions or create new roles. The page enforces
+permissions in the browser only, as a demo. A real build must enforce them on
+the backend too.
+
+### Desk status colours
+
+| Colour | Meaning |
+| --- | --- |
+| Red (pulsing) | Unresolved critical or high incident that is not contained, or any incident past its SLA |
+| Violet (pulsing) | Analyst asked for help |
+| Amber | Working on medium or low incidents |
+| Green | At desk, no open incidents |
+| Grey | On shift but away from desk |
+
+A live simulation (on by default, adjustable in Preferences) adds alerts,
+creates incidents and moves cases along, so the floor changes colour over time.
+
+## Tech
+
+- Plain HTML, CSS and JavaScript, built from `src/` into one self-contained page.
+- [three.js r128](https://threejs.org/) and its `OrbitControls`, loaded from a CDN with Subresource Integrity hashes, for the 3D room.
+- Fonts from Google Fonts: Space Grotesk, Inter and JetBrains Mono.
+- Preferences and drafts are stored in the browser's `localStorage` and validated every time they are read back.
+
+## Roadmap
+
+1. Add a small backend (for example Python with FastAPI) that reads from a
+   **lab** Wazuh deployment (the official single-node Docker setup) with a
+   read-only user. Credentials stay on the server and never reach the browser.
+2. Replace the sample data with backend API calls, one view at a time,
+   starting with Alerts (Wazuh indexer) and agent status (Wazuh server API).
+3. Persist incidents, notes and seating in a database instead of memory.
+4. Add a README GIF of the 3D floor and an architecture diagram.
+
+## Security notes
+
+**Watchfloor is not access-controlled.** Roles, permissions, MFA, the audit log
+and two-person approval all run in the browser and can be changed by anyone with
+DevTools. They show how the product would behave; they do not protect anything.
+[docs/security.md](docs/security.md) explains what the prototype does (output
+escaping, validation of everything typed or read from storage, SRI, no stored
+secrets, CSV formula guarding) and the backend design needed before any real
+data is connected.
+
+- Never put Wazuh API passwords or tokens in front-end code or `localStorage`.
+- Use a dedicated read-only Wazuh user for the dashboard backend.
+- Keep `.env` files and any exported alert data out of git (see `.gitignore`).
