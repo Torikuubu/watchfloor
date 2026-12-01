@@ -1,6 +1,16 @@
 /* =========================================================
    Refresh loop
    ========================================================= */
+// Any number of changes in one moment (a click, a simulation tick) cause one refresh,
+// run once the current handler has finished. Store changes schedule it automatically;
+// changes to data the store does not own (runs, presence, preferences) call scheduleRefresh().
+let refreshQueued = false;
+function scheduleRefresh(){
+  if (refreshQueued) return;
+  refreshQueued = true;
+  Promise.resolve().then(() => { refreshQueued = false; refresh(); });
+}
+onStoreChange(() => scheduleRefresh());
 function refresh(){
   saveWorld();
   renderBell();

@@ -37,7 +37,7 @@ $('#profilePop').addEventListener('click', e => {
   const t = e.target.closest('[data-t]');
   if (t){ prefs.theme = t.dataset.t; savePrefs(); applyTheme(); renderProfilePop(); if (current === 'preferences') renderPrefs(); return; }
   const pr = e.target.closest('[data-p]');
-  if (pr){ const a = analystById[me().analyst]; if (a && a.presence !== pr.dataset.p){ a.presence = pr.dataset.p; refresh(); renderProfilePop(); toast(a.presence === 'away' ? 'You are marked away' : 'You are back at your desk', '', 'var(--accent)'); } return; }
+  if (pr){ const a = analystById[me().analyst]; if (a && a.presence !== pr.dataset.p){ a.presence = pr.dataset.p; scheduleRefresh(); renderProfilePop(); toast(a.presence === 'away' ? 'You are marked away' : 'You are back at your desk', '', 'var(--accent)'); } return; }
   const l = e.target.closest('[data-pp]'); if (!l) return;
   const k = l.dataset.pp; closeProfile();
   if (k === 'mine') jump('incidents', {who:me().analyst});

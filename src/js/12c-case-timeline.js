@@ -105,7 +105,7 @@ function bindCaseTimelineEvidence(i, root){
     const r = makeEvidence(i, {name:$('#evName').value, kind:$('#evKind').value, desc:$('#evDesc').value, when:$('#evWhen').value, source:$('#evSource').value, entity:$('#evEntity').value, hash:$('#evHash').value});
     const err = $('#evErr');
     if (!r.ok){ err.textContent = r.error; err.hidden = false; return; }
-    i.evidence.push(r.rec); logActivity(i, `Evidence recorded: ${r.rec.name}`);
+    addEvidence(i, r.rec);
     toast('Evidence recorded', r.rec.name, 'var(--st-available)'); renderCase();
   });
 }

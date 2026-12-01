@@ -47,11 +47,11 @@ function requestRun(i, x){
   const a = autoFor(x); if (!a || !can('incidents.update')) return;
   if (RUNS.some(r => r.act === x.id && (r.state === 'pending' || r.state === 'running'))){ toast('Already requested', x.text, 'var(--accent)'); return; }
   const r = newRun(i, x, a, meName(), now());
-  if (x.state === 'planned'){ x.state = 'in_progress'; x.by = meName(); x.t = now(); }
+  if (x.state === 'planned') setActionState(i, x, 'in_progress', meName(), false);
   logActivity(i, `Simulated automation requested: ${a.label} (${r.id})${a.approval ? ', waiting for approval' : ''}`);
   if (a.approval){ toast('Approval needed', `${r.id} · ${x.text}`, RUN_C.pending); notify(`${r.id} needs approval`, `${x.text} (${i.id})`, RUN_C.pending, i.id); }
   else startRun(r);
-  refresh();
+  scheduleRefresh();
 }
 function approveRun(r, ok){
   if (!can('automation.approve') || r.state !== 'pending') return;
@@ -60,9 +60,9 @@ function approveRun(r, ok){
   if (ok){ r.approvedBy = meName(); r.log.push({t:now(), text:`Approved by ${meName()}`}); if (i) logActivity(i, `Simulated automation ${r.id} approved`, 'var(--accent)'); startRun(r); }
   else {
     r.state = 'rejected'; r.finishedAt = now(); r.log.push({t:now(), text:`Rejected by ${meName()}`});
-    if (i){ const x = i.actions.find(y => y.id === r.act); if (x && x.state === 'in_progress') x.state = 'planned'; logActivity(i, `Simulated automation ${r.id} rejected`, 'var(--faint)'); }
+    if (i){ const x = i.actions.find(y => y.id === r.act); if (x && x.state === 'in_progress') setActionState(i, x, 'planned', meName(), false); logActivity(i, `Simulated automation ${r.id} rejected`, 'var(--faint)'); }
   }
-  refresh(); if (current === 'playbooks') renderPlaybooks();
+  scheduleRefresh(); if (current === 'playbooks') renderPlaybooks();
 }
 function startRun(r){
   const a = AUTO_ACTIONS.find(y => y.id === r.kind);
@@ -74,11 +74,11 @@ function finishRun(r){
   r.state = ok ? 'succeeded' : 'failed'; r.finishedAt = now();
   r.log.push({t:now(), text:ok ? 'Simulated result: succeeded' : 'Simulated result: failed. The target did not respond (sample failure). Retry, or do it by hand and mark the action done.'});
   if (i && x){
-    if (ok){ x.state = 'done'; x.by = 'Automation (simulated)'; x.t = now(); if (x.kind === 'Containment' && !i.respondAt) i.respondAt = now(); }
+    if (ok) setActionState(i, x, 'done', 'Automation (simulated)', false);
     logActivity(i, `Simulated automation ${r.id} ${ok ? 'succeeded' : 'failed'}: ${x.text}`, ok ? 'var(--st-available)' : 'var(--crit)', 'Automation (simulated)');
   }
   toast(`${r.id} ${ok ? 'succeeded' : 'failed'} (simulated)`, r.text, RUN_C[r.state], r.inc);
-  refresh();
+  scheduleRefresh();
   if (current === 'playbooks') renderPlaybooks();
   if (current === 'case' && caseId === r.inc) renderCase();
 }

@@ -258,7 +258,7 @@ const TERM_COMMANDS = {
       const i = incById(args[0]); if (!i) return [args[0] ? termNoInc(args[0]) : T.err('Usage: note <ID> <text> --yes')];
       const text = cleanText(args.slice(1).join(' '), 2000); if (!text) return [T.err('The note is empty.')];
       if (flags.yes !== true) return [T.warn(`This adds a note to ${i.id}:`), T.text(`  ${text}`), T.text(`Confirm by adding --yes`, 'cmd')];
-      i.notes.push({t:now(), text, by:meName()}); i.updated = now(); logActivity(i, 'Note added from the terminal', 'var(--accent)');
+      addNote(i, text); logActivity(i, 'Note added from the terminal', 'var(--accent)');
       return [T.ok(`Note added to ${i.id}.`), T.links([L(i.id, {case:i.id})])];
     }},
 };

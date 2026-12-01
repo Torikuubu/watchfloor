@@ -74,9 +74,8 @@ function promoteAlert(al){
   const inc = makeIncident(tIdx, sev, 'new', null, now(), al.agent, al.ip);
   inc.title = al.desc.charAt(0).toUpperCase() + al.desc.slice(1); inc.rule = al.rule; inc.level = al.level;
   inc.timeline[0].text = `Promoted from alert ${al.id} (rule ${al.rule}, level ${al.level})`;
-  incidents.unshift(inc); al.promoted = inc.id;
+  addIncident(inc); markAlertPromoted(al, inc.id);
   toast(`${inc.id} created`, 'Promoted from the alert stream', sevColor(sev), inc.id);
   chatNotify(sev === 'high' ? 'high' : null, `New high incident: ${inc.title}`, `${inc.id} on ${inc.host} · promoted by ${meName()}`, inc.id);
-  refresh();
 }
 

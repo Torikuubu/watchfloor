@@ -105,7 +105,7 @@ function renderHunt(){
   $('#huntFindingBtn').addEventListener('click', () => openFindingForm(res));
   $$('[data-finding-inc]', v).forEach(b => b.addEventListener('click', () => {
     const f = huntFindings[+b.dataset.findingInc];
-    openNewIncident({host:f.host, onCreate:inc => { f.inc = inc.id; store.set('huntFindings', huntFindings); inc.timeline.push({t:now(), text:`Opened from hunting finding: ${f.title} (query: ${f.q})`, c:'var(--accent)', by:meName()}); if (current === 'hunt') setTimeout(renderHunt, 0); }});
+    openNewIncident({host:f.host, onCreate:inc => { f.inc = inc.id; store.set('huntFindings', huntFindings); logActivity(inc, `Opened from hunting finding: ${f.title} (query: ${f.q})`); if (current === 'hunt') setTimeout(renderHunt, 0); }});
   }));
   if (hadFocus){ const s = $('#huntQ'); s.focus(); s.setSelectionRange(s.value.length, s.value.length); }
 }

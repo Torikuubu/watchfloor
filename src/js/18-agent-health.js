@@ -84,10 +84,10 @@ function openAgentDrawer(id){
     const sev = ['domain-controllers','servers','databases','file-servers','dmz'].includes(a.group) ? 'high' : 'medium';
     const n = makeIncident(AGENT_TPL, sev, 'new', null, now(), a.name, a.ip);
     n.title = `Wazuh agent ${st === 'silent' ? 'silent' : st === 'never' ? 'never connected' : 'disconnected'}: ${a.name}`;
-    incidents.unshift(n);
+    addIncident(n);
     toast(`${n.id} created`, n.title, sevColor(sev), n.id);
     chatNotify(sev === 'high' ? 'high' : null, `New high incident: ${n.title}`, `${n.id} · unassigned`, n.id);
-    refresh(); openDrawer(n.id);
+    openDrawer(n.id);
   });
   $('#drawer').classList.add('open'); $('#scrim').classList.add('on');
 }

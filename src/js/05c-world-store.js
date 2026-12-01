@@ -93,18 +93,38 @@ function cleanWorld(w){
     seats:objList(w.seats, 100, s => analystById[s.id] ? {id:s.id, desk:typeof s.desk === 'string' && DESKS.some(d => d.id === s.desk) ? s.desk : null, presence:oneOf(s.presence, ['online', 'away'], null)} : null)};
 }
 
+/* ---------- Where the snapshot is kept: the persistence adapter
+   Restore and save talk only to this object, never to localStorage directly,
+   so phase 2 can keep the snapshot on the API by swapping the adapter.
+     read()          the saved snapshot as text, or null when there is none
+     write(text)     replace the saved snapshot (throws when it cannot save)
+     quarantine(raw) keep a damaged snapshot aside (never deleted) and clear the live one
+     clear()         remove the saved snapshot and any damaged copy (Reset sample data)
+   Today the calls are synchronous because the app restores before the rest of it
+   loads. An API adapter is asynchronous, so phase 2 also makes boot wait for read(). */
+const browserWorldAdapter = {
+  name:'browser',
+  read(){ return localStorage.getItem('watchfloor:world'); },
+  write(text){ localStorage.setItem('watchfloor:world', text); },
+  quarantine(raw){ localStorage.setItem('watchfloor:world.damaged', raw); localStorage.removeItem('watchfloor:world'); },
+  clear(){ localStorage.removeItem('watchfloor:world'); localStorage.removeItem('watchfloor:world.damaged'); },
+};
+let worldAdapter = browserWorldAdapter;
+// Swap where the snapshot is kept (tests now, the API adapter later). Returns the adapter that was in use.
+function useWorldAdapter(a){ const was = worldAdapter; worldAdapter = a; return was; }
+
 /* ---------- Restore (runs before history and everything that reads incidents) */
 let WORLD = null;
 (function restore(){
   if (storageState.lastError) return;
   let raw;
-  try { raw = localStorage.getItem('watchfloor:world'); } catch(e){ storageState.ok = false; storageState.lastError = 'Browser storage is blocked, so nothing is saved.'; return; }
+  try { raw = worldAdapter.read(); } catch(e){ storageState.ok = false; storageState.lastError = 'Browser storage is blocked, so nothing is saved.'; return; }
   if (!raw) return;
   let parsed = null; try { parsed = JSON.parse(raw); } catch(e){}
   let w = null;
   try { w = parsed && cleanWorld(parsed); } catch(e){ console.error('Watchfloor: could not restore the saved session', e); w = null; }
   if (!w){
-    try { localStorage.setItem('watchfloor:world.damaged', raw); localStorage.removeItem('watchfloor:world'); } catch(e){}
+    try { worldAdapter.quarantine(raw); } catch(e){}
     storageState.damaged = true;
     return;
   }
@@ -131,7 +151,7 @@ function saveWorldNow(){
   clearTimeout(worldTimer); worldTimer = null;
   if (storageState.lastError && !storageState.ok) return false;
   try {
-    localStorage.setItem('watchfloor:world', JSON.stringify(worldSnapshot()));
+    worldAdapter.write(JSON.stringify(worldSnapshot()));
     storageState.ok = true; storageState.savedAt = now();
   } catch(e){
     const was = storageState.ok; storageState.ok = false; storageState.lastError = /quota/i.test(String(e && e.name || e)) ? 'Browser storage is full.' : 'Browser storage is blocked.';
@@ -155,6 +175,7 @@ const SAMPLE_KEYS = ['world', 'world.damaged', 'handovers', 'handoverDraft2', 'h
 function resetSampleData(all){
   clearTimeout(worldTimer); worldTimer = null;
   window.removeEventListener('pagehide', saveWorldNow);
+  try { worldAdapter.clear(); } catch(e){}
   try {
     if (all) Object.keys(localStorage).filter(k => k.startsWith('watchfloor:')).forEach(k => localStorage.removeItem(k));
     else SAMPLE_KEYS.forEach(k => localStorage.removeItem('watchfloor:' + k));

@@ -91,24 +91,22 @@ function createCorrelated(tpl, sev, a, key, items, rule){
     Object.assign(inc, {story:d.story, users:d.users, iocs:d.iocs.map(o => Object.assign({firstSeen:chain[0].t}, o)),
       actions:d.actions.map(([kind, text], k) => ({id:inc.id + '-a' + k, kind, text, state:'planned', by:null})), evidence:[]});
   }
-  items.forEach(([x]) => { x.promoted = inc.id; });
+  items.forEach(([x]) => markAlertPromoted(x, inc.id));
   const opened = inc.timeline.find(e => e.text === 'Incident opened by correlation');
   if (opened) opened.text = `Opened by correlation rule: ${rule}`;
-  incidents.unshift(inc);
+  addIncident(inc);
   if (prefs.notifyCritical && (sev === 'critical' || sev === 'high')) notify(`New ${SEV_LABEL[sev].toLowerCase()} incident`, `${inc.id} · ${inc.title} on ${inc.host}`, sevColor(sev), inc.id);
   chatNotify(sev === 'critical' || sev === 'high' ? sev : null, `New ${SEV_LABEL[sev].toLowerCase()} incident: ${inc.title}`, `${inc.id} on ${inc.host} · ${chain.length} correlated alerts`, inc.id);
   return inc;
 }
 function attachAlerts(inc, items){
-  items.forEach(([x, why]) => { if (x.promoted) return; x.promoted = inc.id; inc.chain.push(chainItem(x, why)); });
-  inc.chain.sort((p, q) => p.t - q.t);
-  inc.alertCount = inc.chain.reduce((s, c) => s + c.n, 0);
-  inc.updated = now();
+  const add = [];
+  items.forEach(([x, why]) => { if (x.promoted) return; markAlertPromoted(x, inc.id); add.push(chainItem(x, why)); });
+  appendChain(inc, add, 'Correlation engine');
 }
 function raiseSeverity(inc, sev, why){
   if (SEV_ORDER[sev] >= SEV_ORDER[inc.severity]) return;
-  inc.severity = sev; inc.priority = priorityOf(sev, inc.host);
-  inc.timeline.push({t:now(), text:`Severity raised to ${SEV_LABEL[sev]}: ${why}`, c:'var(--crit)', by:'Correlation engine'});
+  setSeverity(inc, sev, why, 'Correlation engine');
   notify(`${inc.id} raised to ${SEV_LABEL[sev].toLowerCase()}`, why, sevColor(sev), inc.id);
   if (sev === 'critical') chatNotify('critical', `${inc.id} raised to critical`, `${inc.title} · ${why}`, inc.id);
 }
@@ -172,9 +170,8 @@ function simulate(){
   const batch = [];
   for (let k = 0; k < n; k++) batch.push(makeAlert(now()));
   batch.push(...storyTick());
-  batch.forEach(al => { alerts.unshift(al); hourly[23]++; if (al.level >= 10) hourlyHigh[23]++; });
-  alerts.sort((a, b) => b.t - a.t);
-  if (alerts.length > 500) alerts.length = 500;
+  batch.forEach(al => { hourly[23]++; if (al.level >= 10) hourlyHigh[23]++; });
+  ingestAlerts(batch);
   correlate(batch);
 
   const r = Math.random();
@@ -186,7 +183,7 @@ function simulate(){
     if (cand.length){
       const i = cand[Math.floor(Math.random() * cand.length)];
       const next = {new:'triage', triage:'in_progress', in_progress:Math.random() < .5 ? 'contained' : 'resolved', contained:'resolved'}[i.status];
-      if (i.help && Math.random() < .5) setHelp(i, false);
+      if (i.help && Math.random() < .5) setHelp(i, false, 'Simulation');
       else if (next) setStatus(i, next, analystById[i.assignee].name);
     }
   } else if (r < .34){
@@ -194,7 +191,7 @@ function simulate(){
     if (un){ const b = bestAvailable(un); if (b) assign(un, b.id, 'Auto-assignment (simulated)'); }
   } else if (r < .38){
     const cand = open.filter(i => i.assignee && !i.help && !i.userTouched && (i.severity === 'high' || i.severity === 'critical'));
-    if (cand.length) setHelp(cand[Math.floor(Math.random() * cand.length)], true);
+    if (cand.length) setHelp(cand[Math.floor(Math.random() * cand.length)], true, 'Simulation');
   } else if (r < .42){
     const a = ANALYSTS[1 + Math.floor(Math.random() * (ANALYSTS.length - 1))];
     if (a.presence === 'away' || Math.random() < .3){ a.presence = a.presence === 'away' ? 'online' : 'away'; }
@@ -206,5 +203,5 @@ function simulate(){
     else if (up.length){ const a = up[Math.floor(Math.random() * up.length)]; a.status = 'disconnected'; a.lastKA = now(); a.eps = 0; chatNotify('agent', `Agent disconnected: ${a.name}`, `${a.os} · ${a.ip} · group ${a.group}`); }
   }
   AGENTS.forEach(a => { if (a.status === 'active'){ a.lastKA = now() - Math.random() * 30000; if (!a.silent) a.lastEvent = now() - Math.random() * 60000; } });
-  refresh();
+  scheduleRefresh();
 }

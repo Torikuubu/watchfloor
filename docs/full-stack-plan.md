@@ -152,7 +152,7 @@ and the demo artifact still publishable.
 | Phase | What | Done when | Size |
 | --- | --- | --- | --- |
 | 0. Decisions | Answer section 10; write ADRs for stack, sign-in, hosting, data retention | ADRs merged | S |
-| 1. Prepare the frontend (**in progress**) | The steps in architecture.md "Path forward" 1–3: ES modules and a bundler, one state store with named mutations, a persistence adapter. Move pure logic to `packages/domain` | No behaviour change; tests import modules directly | M |
+| 1. Prepare the frontend (**done**) | The steps in architecture.md "Path forward" 1–3: ES modules and a bundler, one state store with named mutations, a persistence adapter. Move pure logic to `packages/domain` | No behaviour change; tests import modules directly | M |
 | 2. API and database, read-only | Monorepo, Fastify, Prisma schema and first migration, a seed loader that imports today's sample data (labelled `sample`), read endpoints, an `ApiAdapter` in the UI. Local sign-in stub **only** on `localhost` | The UI renders entirely from the API with sample data | L |
 | 3. Sign-in, permissions, audit | OIDC against a test Keycloak in Compose; sessions; permission middleware; audit log with hash chain | Tests prove each role can do exactly what the matrix says, and a viewer gets `403` on every write | L |
 | 4. Write paths and live updates | All mutations through the API with optimistic locking; server-sent events; two browsers stay in step | Two users editing the same incident see each other's changes; stale writes are refused clearly | L |

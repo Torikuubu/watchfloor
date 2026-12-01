@@ -12,7 +12,6 @@ const NEXT_STEP = {new:['triage','Start triage'], triage:['in_progress','Start i
 const ACTION_STATE = {planned:'Planned', in_progress:'In progress', done:'Done', skipped:'Not needed'};
 const VERDICT_TONE = {'Malicious':'var(--crit)', 'Compromised':'var(--crit)', 'Compromised host':'var(--crit)', 'Suspicious':'var(--high)', 'At risk':'var(--high)', 'Benign':'var(--st-available)'};
 
-function logActivity(i, text, c, by){ i.timeline.push({t:now(), text, c:c || 'var(--accent)', by:by || meName()}); i.updated = now(); if (!by || by === meName()) i.userTouched = true; saveWorld(); }
 
 function openCase(id, close){
   if (!incidents.some(x => x.id === id)){ toast(`${id} is not in the current data`, 'It came from an earlier sample session that has since been reset.', 'var(--med)'); return; }
@@ -22,23 +21,7 @@ function openCase(id, close){
   caseId = id; caseCloseOpen = !!close;
   go('case', true);
 }
-function escalate(i, ownerId){
-  if (i.escalation === ownerId) return;
-  i.escalation = ownerId || null;
-  if (ownerId){ i.escalatedAt = now(); i.escalatedBy = me().analyst || i.assignee || null; }
-  if (ownerId){
-    const o = analystById[ownerId];
-    logActivity(i, `Escalated to ${o.name} (${o.role})`, 'var(--st-help)');
-    notify(`${i.id} escalated to ${o.name}`, i.title, 'var(--st-help)', i.id);
-    chatNotify('help', `${i.id} escalated to ${o.name}`, `${i.title} · ${PRIORITY_LABEL[i.priority]}`, i.id);
-  } else logActivity(i, 'Escalation removed', 'var(--faint)');
-  refresh();
-}
-function closeIncident(i, reason, lessons){
-  i.closure = {reason, lessons, by:meName(), t:now()};
-  setStatus(i, reason === 'fp_tuning' || reason === 'benign' ? 'false_positive' : 'resolved', meName());
-  logActivity(i, `Closed: ${CLOSE_REASONS[reason]}`, 'var(--st-available)');
-}
+// escalate, closeIncident and the other incident changes are in 07c-incident-store.js
 
 // Collapse consecutive identical alerts into one row with a count and a time range.
 const groupChain = ch => ch.reduce((g, c) => {
@@ -167,7 +150,7 @@ function renderCase(){
   on('#cNext', 'click', () => { if (next[0]) { setStatus(i, next[0], meName()); renderCase(); } else { caseCloseOpen = true; renderCase(); } });
   ['#cCloseBtn', '#cCloseSide'].forEach(s => on(s, 'click', () => { caseCloseOpen = true; renderCase(); $('#content').scrollTop = 0; }));
   on('#cHelp', 'click', () => { setHelp(i, !i.help); renderCase(); });
-  on('#cReopen', 'click', () => { setStatus(i, 'triage', meName()); logActivity(i, 'Reopened', 'var(--high)'); renderCase(); });
+  on('#cReopen', 'click', () => { reopenIncident(i); renderCase(); });
   on('#cLocate', 'click', () => { selectDesk(a.desk, true); pushNav(); go('floor', true); });
   on('#clCancel', 'click', () => { caseCloseOpen = false; renderCase(); });
   on('#closeForm', 'submit', e => {
@@ -184,35 +167,29 @@ function renderCase(){
   on('#cMap', 'click', () => openRelMap({inc:i.id}));
   $$('[data-run-act]', root).forEach(b => b.addEventListener('click', () => { requestRun(i, i.actions.find(y => y.id === b.dataset.runAct)); renderCase(); }));
   $$('[data-act]', root).forEach(sel => sel.addEventListener('change', () => {
-    const x = i.actions.find(y => y.id === sel.dataset.act); if (!x) return;
-    x.state = sel.value; x.by = meName(); x.t = now();
-    if (x.state === 'done' && x.kind === 'Containment' && !i.respondAt) i.respondAt = now();
-    logActivity(i, `${x.kind} action "${x.text}" marked ${ACTION_STATE[x.state].toLowerCase()}`, x.state === 'done' ? 'var(--st-available)' : 'var(--accent)');
+    const x = i.actions.find(y => y.id === sel.dataset.act); if (!x || !ACTION_STATE[sel.value]) return;
+    setActionState(i, x, sel.value);
     renderCase();
   }));
   on('#actForm', 'submit', e => {
     e.preventDefault();
-    const text = cleanText($('#actText').value, 160); if (!text) return;
-    const x = {id:i.id + '-a' + Date.now(), kind:$('#actKind').value, text, state:'planned', by:meName(), t:now()};
-    i.actions.push(x); logActivity(i, `${x.kind} action added: ${text}`); renderCase();
+    if (!addAction(i, $('#actKind').value, $('#actText').value)) return;
+    renderCase();
   });
   $$('[data-cstep]', root).forEach(cb => cb.addEventListener('change', () => {
     const s = pb.steps.find(x => x.id === cb.dataset.cstep); if (!s) return;
-    i.done = i.done || [];
-    if (cb.checked){ if (!i.done.includes(s.id)) i.done.push(s.id); logActivity(i, `Playbook step done: ${s.text}`, 'var(--st-available)'); }
-    else { i.done = i.done.filter(x => x !== s.id); logActivity(i, `Playbook step reopened: ${s.text}`, 'var(--faint)'); }
+    setPlaybookStep(i, s, cb.checked);
     renderCase();
   }));
   on('#noteForm', 'submit', e => {
     e.preventDefault();
-    const v = cleanText($('#cNote').value, 2000, true); if (!v) return;
-    i.notes.push({t:now(), text:v, by:meName()}); i.updated = now(); renderCase(); toast('Note added', i.id, 'var(--accent)');
+    if (!addNote(i, $('#cNote').value)) return;
+    renderCase(); toast('Note added', i.id, 'var(--accent)');
   });
   on('#iocForm', 'submit', e => {
     e.preventDefault();
-    const v = cleanText($('#iocVal').value, 300); if (!v) return;
-    const o = {type:$('#iocType').value, value:v, verdict:'Suspicious', note:`Added by ${meName()}`, firstSeen:now()};
-    i.iocs.push(o); logActivity(i, `Indicator added: ${o.type} ${v}`); renderCase();
+    if (!addIoc(i, $('#iocType').value, $('#iocVal').value)) return;
+    renderCase();
   });
   bindCaseTimelineEvidence(i, root);
   $$('[data-copy-ioc]', root).forEach(b => b.addEventListener('click', () => copyText(i.iocs[+b.dataset.copyIoc].value, 'Copied', i.iocs[+b.dataset.copyIoc].value)));

@@ -16,7 +16,7 @@ function relIndex(){
   const edge = (a, b, rel, status, reason, evidence, extra) => {
     const id = [a, b].sort().join('|') + '|' + rel;
     const e = edges.get(id);
-    if (e){ e.evidence.push(...evidence); e.t = Math.min(e.t, ...evidence.map(x => x.t)); return id; }
+    if (e){ e.evidence.push(...evidence); e.t = Math.min(e.t, ...evidence.map(x => x.t)); return id; } // not incident data: graph edge
     edges.set(id, Object.assign({id, a, b, rel, status, reason, evidence, t:Math.min(...evidence.map(x => x.t))}, extra || {}));
     return id;
   };
@@ -150,10 +150,9 @@ function relReview(aId, bId, status, reason){
   const why = cleanText(reason, 300); if (status === 'confirmed' && !why) return {ok:false, error:'Say why they are related.'};
   if (!['confirmed', 'dismissed'].includes(status)) return {ok:false, error:'Unknown review.'};
   const rec = (other) => ({inc:other, status, reason:why || 'Not related', by:meName(), t:now()});
-  A.links = (A.links || []).filter(l => l.inc !== B.id).concat([rec(B.id)]);
-  B.links = (B.links || []).filter(l => l.inc !== A.id).concat([rec(A.id)]);
   const text = status === 'confirmed' ? `Linked to ${B.id} as related: ${why}` : `Suggested link to ${B.id} dismissed${why ? ': ' + why : ''}`;
-  logActivity(A, text, status === 'confirmed' ? 'var(--accent)' : 'var(--faint)');
-  logActivity(B, text.replace(B.id, A.id), status === 'confirmed' ? 'var(--accent)' : 'var(--faint)');
+  const c = status === 'confirmed' ? 'var(--accent)' : 'var(--faint)';
+  recordLink(A, rec(B.id), text, c);
+  recordLink(B, rec(A.id), text.replace(B.id, A.id), c);
   return {ok:true};
 }

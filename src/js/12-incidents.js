@@ -28,7 +28,7 @@ function renderIncidents(full){
     $('#incWho').addEventListener('change', e => { incFilter.who = e.target.value; incRows(); });
     $('#incTactic').addEventListener('change', e => { incFilter.tactic = e.target.value; incRows(); });
     $('#incAge').addEventListener('change', e => { incFilter.age = e.target.value; incRows(); });
-    $('#incHelp').addEventListener('change', e => { incFilter.help = e.target.checked; incRows(); });
+    $('#incHelp').addEventListener('change', e => { incFilter.help = e.target.checked; incRows(); }); // not incident data: list filter
     $('#newIncBtn').addEventListener('click', openNewIncident);
   }
   $('#incSearch').value = incFilter.q;
@@ -150,10 +150,7 @@ function renderDrawer(){
   $('#drawer .drawer-b').scrollTop = keepScroll;
   $$('#drawer [data-step]').forEach(cb => cb.addEventListener('change', () => {
     const s = pb.steps.find(x => x.id === cb.dataset.step); if (!s || !can('incidents.update')) return;
-    i.done = i.done || [];
-    if (cb.checked){ if (!i.done.includes(s.id)) i.done.push(s.id); i.timeline.push({t:now(), text:`Playbook step done: ${s.text}`, c:'var(--st-available)'}); }
-    else { i.done = i.done.filter(x => x !== s.id); i.timeline.push({t:now(), text:`Playbook step reopened: ${s.text}`, c:'var(--faint)'}); }
-    i.updated = now(); renderDrawer();
+    setPlaybookStep(i, s, cb.checked); renderDrawer();
   }));
   $('#drawer [data-close]').addEventListener('click', closeDrawer);
   $('#dAssign').addEventListener('change', e => { assign(i, e.target.value || null, meName()); renderDrawer(); });
@@ -166,8 +163,8 @@ function renderDrawer(){
   $('#dHelp').addEventListener('click', () => { setHelp(i, !i.help); renderDrawer(); });
   const loc = $('#dLocate'); if (loc) loc.addEventListener('click', () => { closeDrawer(); selectDesk(a.desk, true); go('floor'); });
   $('#dAddNote').addEventListener('click', () => {
-    const v = cleanText($('#dNote').value, 2000, true); if (!v) return;
-    i.notes.push({t:now(), text:v, by:meName()}); i.updated = now(); i.userTouched = true; saveWorld(); renderDrawer(); toast('Note added', i.id, 'var(--accent)');
+    if (!addNote(i, $('#dNote').value)) return;
+    renderDrawer(); toast('Note added', i.id, 'var(--accent)');
   });
 }
 function openNewIncident(pre){
@@ -190,52 +187,16 @@ function openNewIncident(pre){
   $('#newIncForm').addEventListener('submit', e => {
     e.preventDefault();
     const inc = makeIncident(+$('#niType').value, $('#niSev').value, 'new', null, now(), $('#niHost').value, '10.20.' + (1+Math.floor(Math.random()*9)) + '.' + (5+Math.floor(Math.random()*200)));
-    incidents.unshift(inc);
+    addIncident(inc);
     const who = $('#niWho').value; if (who) assign(inc, who, meName());
     if (pre.onCreate) pre.onCreate(inc);
     notify(`${inc.id} created`, inc.title, sevColor(inc.severity), inc.id);
     chatNotify(inc.severity === 'critical' || inc.severity === 'high' ? inc.severity : null, `New ${SEV_LABEL[inc.severity].toLowerCase()} incident: ${inc.title}`, `${inc.id} on ${inc.host} · created by ${meName()}`, inc.id);
-    refresh(); openDrawer(inc.id);
+    openDrawer(inc.id);
   });
   $('#drawer').classList.add('open'); $('#scrim').classList.add('on');
 }
 $('#scrim').addEventListener('click', () => { closeDrawer(); $('#app').classList.remove('rail-open'); });
 
-/* ---------- incident mutations */
-function assign(i, who, by){
-  if (i.assignee === who) return;
-  i.assignee = who; i.updated = now();
-  if (!by || by === meName()) i.userTouched = true;
-  if (who){
-    if (!i.ackAt) i.ackAt = now();
-    if (i.status === 'new') i.status = 'triage';
-    i.timeline.push({t:now(), text:`Assigned to ${analystById[who].name}`, c:'var(--accent)', by:by || meName()});
-    if (prefs.notifyAssign) notify(`${i.id} assigned`, `${analystById[who].name} picked up "${i.title}"`, 'var(--accent)', i.id);
-  } else i.timeline.push({t:now(), text:'Unassigned', c:'var(--faint)', by:by || meName()});
-  refresh();
-}
-function setStatus(i, s, by){
-  if (i.status === s) return;
-  i.status = s; i.updated = now();
-  if (!by || by === meName()) i.userTouched = true;
-  if ((s === 'contained' || !isOpen(i)) && !i.respondAt) i.respondAt = now();
-  if (!isOpen(i)){
-    i.resolvedAt = now(); i.help = false;
-    // Every closed incident keeps a reason. Closing through the workspace supplies one; automated closes get a default.
-    if (!i.closure) i.closure = {reason:s === 'false_positive' ? 'fp_tuning' : 'tp_contained', lessons:'', by:by || meName(), t:now()};
-  } else { i.resolvedAt = null; i.closure = null; }
-  i.timeline.push({t:now(), text:`Status changed to ${STATUS[s]}`, c:STATUS_COLOR[s], by:by || meName()});
-  if (!isOpen(i) && prefs.notifyResolve) notify(`${i.id} closed`, i.title, 'var(--st-available)', i.id);
-  refresh();
-}
-function setHelp(i, on){
-  i.help = on; i.updated = now();
-  i.timeline.push({t:now(), text: on ? 'Help requested' : 'Help request cleared', c:'var(--st-help)', by:i.assignee ? analystById[i.assignee].name : meName()});
-  if (on){
-    const a = i.assignee && analystById[i.assignee];
-    if (prefs.notifyHelp) notify(`${a ? a.name : 'An analyst'} needs help`, `${i.id} · ${i.title}`, 'var(--st-help)', i.id);
-    chatNotify('help', `${a ? a.name : 'An analyst'} needs help`, `${i.id} · ${i.title}${a ? ' · desk ' + a.desk : ''}`, i.id);
-  }
-  refresh();
-}
+/* ---------- incident changes: assign, setStatus and setHelp are in 07c-incident-store.js */
 

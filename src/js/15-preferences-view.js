@@ -64,7 +64,7 @@ function renderPrefs(){
   const bind = (id, key, fn) => { const el = $('#' + id, v); if (!el) return; el.addEventListener('change', () => {
     const raw = el.type === 'checkbox' ? el.checked : el.value, val = PREF_RULES[key] ? PREF_RULES[key](raw) : raw;
     if (val === undefined){ el.value = prefs[key]; el.setAttribute('aria-invalid', 'true'); toast('Not saved', PREF_HINT[key] || 'That value is not valid.', 'var(--crit)'); return; }
-    el.removeAttribute('aria-invalid'); prefs[key] = val; if (el.type !== 'checkbox' && String(val) !== el.value) el.value = val; if (fn) fn(); savePrefs(); toast('Saved', '', 'var(--st-available)'); refresh(); }); };
+    el.removeAttribute('aria-invalid'); prefs[key] = val; if (el.type !== 'checkbox' && String(val) !== el.value) el.value = val; if (fn) fn(); savePrefs(); toast('Saved', '', 'var(--st-available)'); scheduleRefresh(); }); };
   if ($('#pTheme', v)){ $('#pTheme').value = prefs.theme; $('#pDensity').value = prefs.density; }
   if ($('#pFloorMode', v)) $('#pFloorMode').value = prefs.floorMode;
   bind('pTheme','theme', applyTheme); bind('pDensity','density', applyDensity); bind('pH24','h24');
@@ -73,13 +73,13 @@ function renderPrefs(){
   bind('pFloorMode','floorMode'); bind('pLabels','labels'); bind('pPulse','pulse'); bind('pAuto','autoRotate'); bind('pShadows','shadows', applyShadows);
   bind('pNCrit','notifyCritical'); bind('pNHelp','notifyHelp'); bind('pNAssign','notifyAssign'); bind('pNResolve','notifyResolve');
   bind('pApi','wazuhApi'); bind('pIdx','indexer'); bind('pUser','apiUser'); bind('pTls','verifyTls');
-  $$('[data-sla-key]', v).forEach(el => el.addEventListener('change', () => { prefs.sla[el.dataset.slaKey] = el.value = clampInt(el.value, 5, 100000, prefs.sla[el.dataset.slaKey]); savePrefs(); toast('Saved', 'SLA targets updated', 'var(--st-available)'); refresh(); }));
+  $$('[data-sla-key]', v).forEach(el => el.addEventListener('change', () => { prefs.sla[el.dataset.slaKey] = el.value = clampInt(el.value, 5, 100000, prefs.sla[el.dataset.slaKey]); savePrefs(); toast('Saved', 'SLA targets updated', 'var(--st-available)'); scheduleRefresh(); }));
   $$('[data-ack-key]', v).forEach(el => el.addEventListener('change', () => { prefs.ack[el.dataset.ackKey] = el.value = clampInt(el.value, 1, 100000, prefs.ack[el.dataset.ackKey]); savePrefs(); toast('Saved', '', 'var(--st-available)'); }));
   $$('[data-seat]', v).forEach(el => el.addEventListener('change', () => {
     const a = analystById[el.dataset.seat], to = el.value, other = analystAtDesk(to);
     if (other && other !== a) other.desk = a.desk;
     a.desk = to; toast('Seating updated', `${a.name} → ${to}${other && other !== a ? `, ${other.name} → ${other.desk}` : ''}`, 'var(--accent)');
-    rebuildFloor3D(); renderPrefs(); refresh();
+    rebuildFloor3D(); renderPrefs(); scheduleRefresh();
   }));
   const lockIf = (sel, perm) => { if (!can(perm)) $$(sel, v).forEach(el => { el.disabled = true; }); };
   lockIf('[data-sla-key],[data-ack-key]', 'settings.sla');

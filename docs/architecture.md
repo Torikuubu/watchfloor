@@ -77,8 +77,39 @@ Each step leaves the app working and publishable.
    `setStatus`, `closeIncident`, `requestRun`. Each logs activity, marks user
    work, saves and emits one `change` event. Views subscribe instead of every
    feature calling `refresh()`. Replace the direct `push` calls first.
-3. **A persistence adapter** with `load()` and `save()`. Today it is
-   `localStorage`; later it is the backend API from
+   *Incidents done:* `src/js/07c-incident-store.js` is the only code that
+   changes an incident or the incident list (`addIncident`, `assign`,
+   `setStatus`, `setHelp`, `escalate`, `closeIncident`, `reopenIncident`,
+   `addNote`, `setPlaybookStep`, `addAction`, `setActionState`, `addIoc`,
+   `addEvidence`, `recordLink`, `appendChain`, `setSeverity`). Every action
+   stamps the time, marks the incident as the user's work only when the user
+   made the change, saves, and calls listeners registered with
+   `onIncidentChange`. `tests/store.test.mjs` fails if any other file
+   changes incident data. This also fixed three inconsistencies: a note added
+   in the case view was not saved straight away and did not count as the
+   user's work; ticking a playbook step in the incident drawer was only saved at the next refresh and did not count as the user's work;
+   and requesting help did not count as the user's work, so the simulation
+   could clear it.
+   *Alerts, runs and handovers done:* new alerts go through `ingestAlerts`
+   (newest first, capped at `ALERT_CAP`) and the alert-to-incident link through
+   `markAlertPromoted`. Automation runs are changed only in
+   `21b-automation.js` and handovers only in `19-handover.js`; the same test
+   enforces each owner.
+   *Refresh done:* every store change notifies `onStoreChange` listeners, and
+   `30-refresh.js` subscribes with `scheduleRefresh()`, which turns any number
+   of changes in one moment into a single `refresh()` after the handler ends.
+   Features no longer call `refresh()`; changes to data the store does not own
+   (runs, presence, preferences, the simulation tick) call `scheduleRefresh()`.
+   Only the scheduler and boot call `refresh()` (tested). A simulation tick that
+   changes several incidents now refreshes once instead of once per change.
+   **Phase 1 is complete.** The remaining logic that reads app state moves to
+   `src/domain` as it is needed by the API in phase 2.
+3. **A persistence adapter** with `load()` and `save()`. *Done:* restore and
+   save use `worldAdapter` (`read`, `write`, `quarantine`, `clear`) in
+   `05c-world-store.js`; `browserWorldAdapter` keeps today's behaviour and
+   `useWorldAdapter()` swaps it. No other file touches the snapshot key (tested).
+   An API adapter is asynchronous, so phase 2 also makes boot wait for the read. The
+   API adapter will use the backend from
    [security.md](security.md#3-design-for-a-real-deployment), with no change to
    views.
 4. **An escaping template tag.** `html\`…${value}…\`` escapes every value by
@@ -98,6 +129,10 @@ Each step leaves the app working and publishable.
 - Validators and anything else that runs during load must not rely on later
   files; they use their own constants (see `ACTION_STATES` in
   `05c-world-store.js`).
-- Data changes go through the named mutation functions where one exists, so
-  activity, user-work marking and saving stay consistent.
+- Incident and alert changes go through the store in `07c-incident-store.js`;
+  runs change only in `21b-automation.js`, handovers only in `19-handover.js`,
+  the snapshot only through the persistence adapter. `tests/store.test.mjs`
+  enforces this.
+- Never call `refresh()` from a feature: store changes schedule it, anything
+  else calls `scheduleRefresh()`.
 - `npm run check` (build, syntax check and all tests) before every commit.
