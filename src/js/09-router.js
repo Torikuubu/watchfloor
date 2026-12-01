@@ -15,6 +15,7 @@ const VIEWS = {
   playbooks:{title:'Playbooks & automation', sub:() => 'Response checklists, and simulated automated actions with approvals', render:renderPlaybooks, perm:'incidents.view'},
   intel:{title:'Threat intelligence', sub:() => 'Indicators, sources, confidence and where they appear (sample feed)', render:renderIntel, perm:'incidents.view'},
   hunt:{title:'Threat hunting', sub:() => 'Search sample events, pivot, save queries and record findings', render:renderHunt, perm:'incidents.view'},
+  relmap:{title:'Relationship map', sub:() => 'How incidents, alerts, hosts, users and indicators connect, and why (sample data)', render:renderRelMap, perm:'incidents.view'},
   terminal:{title:'Analyst terminal', sub:() => 'Investigate sample data from the command line (simulated)', render:renderTerminalView, perm:'terminal.use'},
   analytics:{title:'Analytics', sub:() => 'Team performance, workload, operations and shifts (simulated metrics)', render:renderAnalytics, perm:'analytics.view'},
   reports:{title:'Reports', sub:() => 'Operational reports you can preview and export', render:renderReports, perm:'reports.view'},

@@ -1,0 +1,109 @@
+# Relationship map, investigation timeline and evidence: plan and model
+
+## 1. What already exists and is reused
+
+| Need | Already in Watchfloor | Reused as |
+| --- | --- | --- |
+| Incidents, their alerts, hosts, users, indicators | Incident records: \`chain\` (correlated alerts with a "linked because" reason), \`host\`, \`systems\`, \`users\`, \`iocs\` (type, value, verdict, note, first seen) | The confirmed edges of the graph |
+| Alert details | Alert stream: rule, level, agent, source IP, time | Alert nodes and their host/IP edges |
+| Threat intelligence | Sample feed plus incident IOCs, verdict, confidence, sightings (\`buildIndicators\`, \`intelSightings\`) | Indicator node details; sightings as inferred edges |
+| Host and user reference data | \`HOST_USER\` (primary user per device), \`PEOPLE\`, \`AGENTS\`, asset labels and tiers | Inferred "primary user" edges, node details |
+| Host network and DNS activity | Hunting event store (\`EVENTS\`) | "Observed in logs" edges when a node is expanded |
+| Incident activity | Per-incident \`timeline\` (who, what, when), \`notes\`, \`evidence\`, \`actions\`, automation \`RUNS\` | The investigation timeline |
+| Notifications | Notification centre from review 2 (needs-attention items, updates, read state, grouping, links) | Kept; adjusted to the brief's categories (section 6) rather than rebuilt |
+| Permissions, audit, persistence | \`can()\`, incident activity log, audit log, validated snapshot | New actions use them; new fields added to the snapshot validator |
+| Charts and styling | Cards, chips, drawers, SVG conventions, chart tokens | The map uses the same design language |
+
+## 2. What is new
+
+- **Relationship model** (\`34-relations.js\`): builds nodes and edges from the
+  data above. Every edge carries a reason, a status and evidence.
+- **Relationship map view** (\`34b-relmap-view.js\`, page "Relationship map"
+  under Investigate): SVG graph with a small built-in force layout (no library),
+  incident view and global view, filters, search, path finding, details panel.
+- **Analyst review of suggested links**: confirm or dismiss a suspected link
+  between two incidents, with a reason. Stored on the incident and in its
+  activity log.
+- **Investigation timeline** in the workspace, replacing the "Activity and notes"
+  list (same entries plus alerts, evidence, automation and containment).
+- **Richer evidence records**: description, type, collected-at time, source or
+  location, linked entity, optional hash, analyst.
+
+## 3. Files affected
+
+New: \`34-relations.js\`, \`34b-relmap-view.js\`, \`styles/13-relmap.css\`,
+\`tests/relations.test.mjs\`. Changed: \`12b-case.js\` (timeline, evidence,
+map button), \`05c-world-store.js\` (validation of the new incident fields),
+\`09-router.js\` and \`index.html\` (route and nav), \`20b-intel.js\` (show on
+map), \`32-terminal.js\` (\`map\` command), \`13-alerts.js\` (search by alert
+number for timeline links), \`25-profile-notifications.js\` (categories).
+
+## 4. Graph model
+
+**Node**: \`{id: "<type>:<key>", type, label, sev?, t?, ref}\` with types
+incident, alert, user, host, ip, domain (domains and URL paths), hash (file
+hashes, file names and paths), other (registry keys, processes …).
+
+**Edge**: \`{id, a, b, rel, status, reason, evidence:[{t, text, inc?, alert?}], t}\`
+
+| Relationship | Between | Status | Reason shown | Evidence |
+| --- | --- | --- | --- | --- |
+| \`contains\` | incident → alert | Confirmed | The correlator's "linked because" text | The alert (time, rule, description) |
+| \`affects\` | incident → host | Confirmed | Recorded as the affected host or a system in scope | The incident record |
+| \`involves\` | incident → user | Confirmed | Recorded as an affected user | The incident record |
+| \`indicator\` | incident → IP / domain / hash … | Confirmed | Recorded as an IOC, with its verdict and note | The IOC record and first-seen time |
+| \`raised on\` | alert → host | Confirmed | Agent that produced the alert | The alert |
+| \`source\` | alert → IP | Confirmed | Source IP in the alert | The alert |
+| \`primary user\` | host → user | Inferred | Asset inventory (sample) lists the user as the device's primary user | Inventory entry |
+| \`seen on\` | indicator → host | Inferred | The value appears in an alert or log event on that host | The sightings, with times |
+| \`connected to\` | host → IP / domain | Inferred | Network or DNS events in the logs | The events |
+| \`related (suggested)\` | incident ↔ incident | **Suspected** | Only when they share a malicious or compromised indicator **and** were opened within 72 hours of each other; both conditions are listed | The shared indicators and the two times |
+| \`related (confirmed)\` | incident ↔ incident | Confirmed | An analyst confirmed it and wrote why | The analyst, time and reason |
+
+Rules that keep it honest:
+
+- Nothing is drawn without a record behind it. Sharing an indicator alone never
+  creates an incident-to-incident link; a suggestion needs a malicious verdict
+  **and** time proximity, and it stays "suspected" until an analyst confirms it.
+  Dismissed suggestions are not shown again.
+- Benign or internal shared values (for example a private IP) do not produce
+  suggestions.
+- Status is always visible: solid line = confirmed, dashed = inferred, dotted
+  amber = suspected.
+
+**Views**
+- *Incident view*: the incident, its alerts (grouped as in the workspace), hosts,
+  users and indicators, plus suggested or confirmed related incidents.
+- *Global view*: all incidents in the time range plus only the entities shared by
+  two or more of them, so common infrastructure stands out without hundreds of
+  alert nodes.
+- *Expand*: adds the selected node's neighbours from the full index (for example
+  every incident and alert that mentions an IP, or a host's logged connections),
+  capped and reported when capped.
+
+## 5. Testing
+
+- Unit tests (\`tests/relations.test.mjs\`): every edge has a reason, status and
+  evidence; incident edges match the incident records; shared indicators alone
+  do not link incidents; suggestions require malicious verdict and time; dismissed
+  suggestions disappear; confirmed links persist through a reload; filters,
+  expansion and shortest path; permissions (viewers cannot confirm links).
+- Timeline and evidence: entries for every event type in order; evidence
+  validation (hash format, time not in the future); evidence survives a reload.
+- Browser: the map at desktop and phone width, drag, zoom, search, path, edge
+  evidence, links into workspaces; console clean.
+
+## 6. As built
+
+Implemented as planned, with these choices made during testing:
+
+- The incident view includes only that incident's alerts; alerts from other
+  incidents on the same host appear when the host is expanded. (The first
+  version pulled them in and made the picture misleading.)
+- The global view hides hosts at first; the filter turns them on.
+- Alerts are labelled by rule number on the map; the full description is in the
+  tooltip and the panel.
+- Opening the map from another page resets its filters, so the selected entity
+  is never hidden by an earlier filter.
+- Limits: expansion adds up to 25 known connections and 10 derived ones per
+  entity and says when it is limited.

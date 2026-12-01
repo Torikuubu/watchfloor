@@ -94,6 +94,7 @@ function renderCase(){
     <div class="actions-row case-actions">
       <select class="select" id="cAssign" aria-label="Owner" ${cA && isOpen(i) ? '' : 'disabled'}><option value="">Unassigned</option>${ANALYSTS.map(x => `<option value="${x.id}" ${x.id === i.assignee ? 'selected' : ''}>${esc(x.name)} · ${x.tier} · ${openFor(x.id).length} open${x.presence === 'away' ? ' · away' : ''}</option>`).join('')}</select>
       <select class="select" id="cEscalate" aria-label="Escalation owner" ${cU ? '' : 'disabled'}><option value="">No escalation</option>${ANALYSTS.filter(x => /L3|Lead|Hunt/.test(x.tier)).map(x => `<option value="${x.id}" ${x.id === i.escalation ? 'selected' : ''}>Escalate to ${esc(x.name)} · ${esc(x.role)}</option>`).join('')}</select>
+      <button class="btn" id="cMap" data-tip="See how this incident connects to alerts, hosts, users, indicators and other incidents">${ICON.relmap}Relationship map</button>
       ${can('terminal.use') ? `<button class="btn" id="cTerm" data-tip="Open the analyst terminal with ${i.id} as context">${ICON.terminal}Terminal</button>` : ''}
       ${isOpen(i) && next ? `<button class="btn primary" id="cNext" ${next[0] ? (cU ? '' : 'disabled') : (cC ? '' : 'disabled')}>${next[1]}</button>` : ''}
       ${isOpen(i) && next && next[0] ? `<button class="btn" id="cCloseBtn" ${cC ? '' : 'disabled'}>Close incident</button>` : ''}
@@ -132,10 +133,10 @@ function renderCase(){
         <div class="progress" style="margin-bottom:10px"><i style="width:${pr.pct}%"></i></div>
         <ul class="steps">${pb.steps.map(s => { const d = (i.done || []).includes(s.id); return `<li class="${d ? 'done' : ''}"><input type="checkbox" data-cstep="${s.id}" id="cstep-${s.id}" ${d ? 'checked' : ''} ${cU ? '' : 'disabled'}><span class="ph">${esc(s.phase)}</span><label class="txt" for="cstep-${s.id}">${esc(s.text)}</label></li>`; }).join('')}</ul></div></div>` : ''}
 
-      <div class="card"><div class="card-h"><h2>Activity and notes</h2><span class="muted">audit trail: every change, who made it and when</span></div>
+      <div class="card"><div class="card-h"><h2>Investigation timeline</h2><span class="muted">everything recorded on this incident, oldest first: who did what and when</span></div>
         <div class="card-b">
           ${cU || can('incidents.update') ? `<form id="noteForm" class="note-form"><label for="cNote" class="sec-h" style="margin:0">Investigation note</label><textarea class="input" id="cNote" maxlength="2000" placeholder="What did you check, what did you find, what is next?" ${can('incidents.update') ? '' : 'disabled'}></textarea><div><button class="btn primary sm" type="submit" ${can('incidents.update') ? '' : 'disabled'}>Add note</button></div></form>` : ''}
-          <ul class="activity">${caseActivity(i).map(e => `<li class="${e.note ? 'note' : ''}" style="--c:${e.c || 'var(--accent)'}"><span class="t mono">${whenTxt(e.t)}</span><span class="m"></span><div>${e.note ? '<span class="chip" style="margin-right:6px">Note</span>' : ''}${esc(e.text)}<div class="by">${esc(e.by || 'System')}</div></div></li>`).join('')}</ul>
+          ${caseTimelineHtml(i)}
         </div></div>
     </div>
 
@@ -150,10 +151,7 @@ function renderCase(){
         ${cU ? `<form class="mini-form" id="iocForm"><select class="select" id="iocType" aria-label="Indicator type">${['IP address','Domain','URL path','SHA-256','Account','File path','Process'].map(t => `<option>${t}</option>`).join('')}</select><input class="input" id="iocVal" maxlength="200" placeholder="Value" aria-label="Indicator value" autocomplete="off"><button class="btn sm" type="submit">${ICON.plus}Add</button></form>` : ''}
       </div></div>
 
-      <div class="card"><div class="card-h"><h2>Evidence</h2><span class="muted">${i.evidence.length}</span></div><div class="card-b">
-        ${i.evidence.length ? `<div class="list">${i.evidence.map(e => `<div class="item" style="cursor:default;align-items:flex-start"><span class="grow"><span class="title" style="white-space:normal">${esc(e.name)}</span><span class="sub">${esc(e.kind)} · ${esc(e.by)} · ${whenTxt(e.t)}${e.detail ? `<br><span class="mono" style="word-break:break-all">${esc(e.detail)}</span>` : ''}</span></span></div>`).join('')}</div>` : '<div class="muted" style="font-size:12.5px">No evidence recorded.</div>'}
-        ${cU ? `<form class="mini-form" id="evForm"><select class="select" id="evKind" aria-label="Evidence type">${['Log export','File sample','Memory image','Screenshot','Email','PCAP','Report'].map(t => `<option>${t}</option>`).join('')}</select><input class="input" id="evName" maxlength="160" placeholder="What was collected" aria-label="Evidence description" autocomplete="off"><button class="btn sm" type="submit">${ICON.plus}Add</button></form><p class="muted" style="margin:6px 0 0;font-size:12px">Records what was collected and where it is kept. Files are not uploaded in this prototype.</p>` : ''}
-      </div></div>
+      ${caseEvidenceHtml(i, cU)}
 
       <div class="card"><div class="card-h"><h2>Closure</h2></div><div class="card-b">
         ${i.closure && !isOpen(i) ? `<div style="display:grid;gap:8px"><div><span class="sec-h">Reason</span><div>${esc(CLOSE_REASONS[i.closure.reason] || i.closure.reason)}</div></div><div><span class="sec-h">Lessons learned</span><div>${esc(i.closure.lessons || 'None recorded.')}</div></div><div class="muted" style="font-size:12px">Closed by ${esc(i.closure.by)} · ${whenTxt(i.closure.t)}</div></div>`
@@ -183,6 +181,7 @@ function renderCase(){
     renderCase();
   });
   on('#cTerm', 'click', () => termOpenFor(i.id));
+  on('#cMap', 'click', () => openRelMap({inc:i.id}));
   $$('[data-run-act]', root).forEach(b => b.addEventListener('click', () => { requestRun(i, i.actions.find(y => y.id === b.dataset.runAct)); renderCase(); }));
   $$('[data-act]', root).forEach(sel => sel.addEventListener('change', () => {
     const x = i.actions.find(y => y.id === sel.dataset.act); if (!x) return;
@@ -215,10 +214,6 @@ function renderCase(){
     const o = {type:$('#iocType').value, value:v, verdict:'Suspicious', note:`Added by ${meName()}`, firstSeen:now()};
     i.iocs.push(o); logActivity(i, `Indicator added: ${o.type} ${v}`); renderCase();
   });
-  on('#evForm', 'submit', e => {
-    e.preventDefault();
-    const v = cleanText($('#evName').value, 160); if (!v) return;
-    i.evidence.push({name:v, kind:$('#evKind').value, by:meName(), t:now()}); logActivity(i, `Evidence recorded: ${v}`); renderCase();
-  });
+  bindCaseTimelineEvidence(i, root);
   $$('[data-copy-ioc]', root).forEach(b => b.addEventListener('click', () => copyText(i.iocs[+b.dataset.copyIoc].value, 'Copied', i.iocs[+b.dataset.copyIoc].value)));
 }

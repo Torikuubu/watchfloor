@@ -51,7 +51,7 @@ function alRows(){
   const matched = alerts.filter(a => a.level >= f.min && (f.agent === 'any' || a.agent === f.agent) &&
     (f.tactic === 'all' || (f.tactic === 'none' ? !a.tactic : a.tactic === f.tactic)) &&
     (f.time === 'all' || now() - a.t <= +f.time * MIN) &&
-    (!f.q || [a.rule, a.desc, a.agent, a.ip, a.promoted || ''].join(' ').toLowerCase().includes(f.q)));
+    (!f.q || (/^#\d+$/.test(f.q) ? '#' + a.id === f.q : [a.rule, a.desc, a.agent, a.ip, a.promoted || ''].join(' ').toLowerCase().includes(f.q))));
   const rows = matched.slice(0, 200);
   const active = f.q || f.min || f.agent !== 'any' || f.tactic !== 'all' || f.time !== 'all';
   $('#alMeta').innerHTML = fmeta(matched.length, alerts.length, 'alerts', active, 'al') + (matched.length > 200 ? ' · newest 200 listed' : '');

@@ -437,3 +437,19 @@ happened, why it mattered, the change, priority and test for each issue:
 
 Bugs found and fixed during the review are listed in review-2.md section 9.
 Still to do: review-2.md section 10.
+
+## Relationship map log
+
+Plan, data model and test approach: [relationship-map.md](relationship-map.md).
+
+| Area | What changed |
+| --- | --- |
+| Relationship map (new) | `34-relations.js` builds entities and relationships only from records: incident chains, affected hosts and users, IOCs, alert agents and sources, the asset inventory, logs and intel sightings. Each relationship has a type, a status (confirmed, inferred, suspected), a reason and timed evidence with links. Incident-to-incident links: suggested only for a shared malicious/compromised, non-private indicator within 72 hours, labelled suspected with the exact reason; analysts confirm with a reason or dismiss; both are recorded on both incidents and saved. `34b-relmap-view.js`: incident and global views, shapes plus letters per entity type, line styles per status, details and evidence panel, expand, drag, zoom, pan, pinch, search (including entities not yet on the map), filters, path between two entities, list view, legend, reset. Global view hides hosts at first (most servers appear in several incidents) and says so. |
+| Investigation timeline | Replaces the activity list in the workspace (nothing removed): first suspicious activity, alerts, creation, assignment, notes and findings, evidence, escalation, response actions and automation runs, containment, resolution; filter by type; links to the alert, the evidence record, the run or the indicator on the map. |
+| Evidence | Type, description, collected-at time (validated: not in the future, not more than 30 days before the incident), where the original is kept, related entity, optional MD5/SHA-1/SHA-256 (format checked), analyst and recorded time. Saved and validated on reload. Clearly labelled as metadata only. |
+| Notification centre | Kept from review 2, adjusted to this brief: critical incidents plus new P2 incidents only while under an hour old and not yet picked up; unassigned by priority (P1/P2) rather than severity. |
+| Quality | Incident IDs instead of repeated titles in map panels; collapsible map filters on phones; response actions wrap on phones; links from other pages open the map with filters reset; a source check test stops the `$(…).forEach` mistake that broke two handlers during this work. |
+| Tests | 11 new (63 in total): reasons/status/evidence on every relationship, incident relationships match the records, shared indicators alone do not link, suggestion rules (verdict, time, private IPs), review needs a reason, dismiss hides, confirm persists, viewers cannot review, incident view scope, global view only shared entities, expand/filter/path, timeline coverage and order, evidence validation and reload, notification categories, source check. |
+
+Measured in the browser: incident view renders in about 20 ms, the global view (about 80 entities) in about 190 ms including layout.
+Still to do: shared geometry in the 3D floor and the other open items in [review-2.md](review-2.md#10-not-done-in-this-round); relationship map layout is a simple force simulation, so very large global views (hundreds of incidents) would need clustering.

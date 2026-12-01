@@ -35,7 +35,7 @@ const ACTION_STATES = ['planned', 'in_progress', 'done', 'skipped'];
 const tOk = v => Number.isFinite(v) && v > 0 ? v : null;
 const strList = (v, max, len) => Array.isArray(v) ? v.filter(x => typeof x === 'string').slice(0, max).map(x => cleanText(x, len)).filter(Boolean) : [];
 // A malformed record is dropped; a programming error (ReferenceError etc.) is NOT swallowed, so it shows up in tests
-const objList = (v, max, fn) => Array.isArray(v) ? v.slice(0, max).map(x => { if (!isObj(x)) return null; try { return fn(x); } catch(e){ if (e instanceof ReferenceError || e instanceof SyntaxError) throw e; return null; } }).filter(Boolean) : [];
+const objList = (v, max, fn) => Array.isArray(v) ? v.slice(0, max).map((x, k) => { if (!isObj(x)) return null; try { return fn(x, k); } catch(e){ if (e instanceof ReferenceError || e instanceof SyntaxError) throw e; return null; } }).filter(Boolean) : [];
 const personName = v => cleanText(v, 60);
 function cleanChainItem(c){ return Number.isFinite(c.t) ? {id:clampInt(c.id, 0, 1e9, 0), t:c.t, rule:clampInt(c.rule, 0, 1e7, 0), level:clampInt(c.level, 0, 15, 0), desc:cleanText(c.desc, 300), n:clampInt(c.n, 1, 1e5, 1), why:cleanText(c.why, 200), agent:cleanText(c.agent, 60), ip:cleanText(c.ip, 45)} : null; }
 function cleanIncident(x){
@@ -52,11 +52,15 @@ function cleanIncident(x){
     notes:objList(x.notes, 300, n => tOk(n.t) && cleanText(n.text, 2000, true) ? {t:n.t, text:cleanText(n.text, 2000, true), by:personName(n.by)} : null),
     timeline:objList(x.timeline, 500, e => tOk(e.t) ? {t:e.t, text:cleanText(e.text, 500), c:CSS_COLOR(e.c), by:personName(e.by)} : null),
     iocs:objList(x.iocs, 100, c => cleanText(c.value, 300) ? {type:cleanText(c.type, 40), value:cleanText(c.value, 300), verdict:cleanText(c.verdict, 30), note:cleanText(c.note, 300), firstSeen:tOk(c.firstSeen) || x.created} : null),
-    evidence:objList(x.evidence, 200, e => cleanText(e.name, 160) ? {name:cleanText(e.name, 160), kind:cleanText(e.kind, 40), detail:cleanText(e.detail, 300), by:personName(e.by), t:tOk(e.t) || x.created} : null),
+    evidence:objList(x.evidence, 200, (e, k) => cleanText(e.name, 160) ? {id:typeof e.id === 'string' && SAFE_ID.test(e.id) ? e.id : `ev-${x.id}-${k}`, name:cleanText(e.name, 160), kind:cleanText(e.kind, 40), detail:cleanText(e.detail, 300), desc:cleanText(e.desc, 1000, true),
+      by:personName(e.by), t:tOk(e.t) || x.created, collectedAt:tOk(e.collectedAt) || undefined, source:cleanText(e.source, 200),
+      entity:isObj(e.entity) && typeof e.entity.type === 'string' && /^(incident|alert|user|host|ip|domain|hash|other)$/.test(e.entity.type) ? {type:e.entity.type, key:cleanText(e.entity.key, 300), label:cleanText(e.entity.label, 200)} : null,
+      hash:typeof e.hash === 'string' && /^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(e.hash) ? e.hash.toLowerCase() : undefined} : null),
     chain:objList(x.chain, 500, cleanChainItem),
     actions:objList(x.actions, 100, a => typeof a.id === 'string' && SAFE_ID.test(a.id) && ACTION_STATES.includes(a.state) && cleanText(a.text, 160) ? {id:a.id, kind:a.kind === 'Remediation' ? 'Remediation' : 'Containment', text:cleanText(a.text, 160), state:a.state, by:a.by == null ? null : personName(a.by), t:tOk(a.t) || undefined} : null),
     closure:open || !isObj(x.closure) ? null : {reason:CLOSE_REASONS[x.closure.reason] ? x.closure.reason : 'tp_contained', lessons:cleanText(x.closure.lessons, 2000, true), by:personName(x.closure.by), t:tOk(x.closure.t) || x.created},
-    corrKey:typeof x.corrKey === 'string' ? cleanText(x.corrKey, 120) : undefined, userTouched:x.userTouched === true};
+    corrKey:typeof x.corrKey === 'string' ? cleanText(x.corrKey, 120) : undefined, userTouched:x.userTouched === true,
+    links:objList(x.links, 100, l => typeof l.inc === 'string' && /^INC-\d{1,8}$/.test(l.inc) && ['confirmed', 'dismissed'].includes(l.status) && tOk(l.t) ? {inc:l.inc, status:l.status, reason:cleanText(l.reason, 300), by:personName(l.by), t:l.t} : null)};
   if (!o.chain.length) return null; // every incident has at least one correlated alert
   o.alerts = o.chain; o.liveChain = null;
   if (!open && !o.closure) o.closure = {reason:o.status === 'false_positive' ? 'fp_tuning' : 'tp_contained', lessons:'', by:'Shift lead', t:o.resolvedAt};

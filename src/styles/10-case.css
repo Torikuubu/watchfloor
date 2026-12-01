@@ -150,3 +150,23 @@
 /* ---------- Storage state */
 .save-state{margin-top:8px;font-size:11.5px;color:var(--crit);border:1px solid color-mix(in srgb,var(--crit) 45%,var(--line));border-radius:8px;padding:6px 8px;line-height:1.35}
 .app.collapsed .save-state{display:none}
+
+/* ---------- Investigation timeline and evidence */
+.case-tl .tl-day{list-style:none;font-size:11.5px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:10px 0 2px}
+.case-tl .tl-day::before,.case-tl .tl-day::after{display:none}
+.tl-k{font-size:11px;font-weight:600;color:var(--c);margin-right:4px}
+.ev-list{display:grid;gap:10px}
+.ev-item{border:1px solid var(--line);border-radius:10px;padding:10px 12px;transition:box-shadow .3s}
+.ev-item.flash{box-shadow:0 0 0 2px var(--accent)}
+.ev-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ev-d{margin:6px 0 4px;font-size:13px;white-space:pre-line}
+.ev-m{font-size:12px;color:var(--muted);margin-top:2px}
+.ev-hash{word-break:break-all;color:var(--fg)}
+.ev-add{margin-top:12px}
+.ev-add summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--accent)}
+.ev-form{display:grid;gap:8px;margin-top:10px}
+.ev-form textarea{min-height:60px}
+.ev-row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ev-err{margin:0;color:var(--crit);font-size:12.5px}
+@media (max-width:760px){ .ev-row{grid-template-columns:1fr} }
+@media (max-width:760px){ .act{flex-wrap:wrap} .act .txt{flex-basis:100%} }

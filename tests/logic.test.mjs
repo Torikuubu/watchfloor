@@ -225,3 +225,12 @@ test('preference rules reject bad form input', () => {
   assert.equal(R.shiftName('   '), undefined);
   assert.equal(R.theme('neon'), undefined);
 });
+
+test('source check: $() returns one element, so it is never followed by .forEach (use $$)', async () => {
+  const fs = await import('node:fs'), path = await import('node:path'), url = await import('node:url');
+  const dir = path.join(path.dirname(url.fileURLToPath(import.meta.url)), '..', 'src', 'js');
+  const bad = [];
+  for (const f of fs.readdirSync(dir).filter(x => x.endsWith('.js')))
+    fs.readFileSync(path.join(dir, f), 'utf8').split('\n').forEach((l, k) => { if (/(^|[^$\w])\$\('[^']*'(,[^)]*)?\)\.forEach/.test(l)) bad.push(`${f}:${k + 1}`); });
+  assert.deepEqual(bad, []);
+});

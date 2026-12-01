@@ -177,6 +177,7 @@ function termGo(to){
   else if (to.hunt !== undefined){ huntQuery = cleanText(to.hunt, 300); huntRange = 24; if (current === 'hunt') renderHunt(); else go('hunt'); }
   else if (to.analyst){ if (viewAllowed('team')) go('team'); openProfile(to.analyst); }
   else if (to.agent){ go('agents'); openAgentDrawer(to.agent); }
+  else if ('map' in to){ if (to.map) openRelMap({inc:to.map}); else openRelMap({mode:'global'}); }
   termMount();
 }
 

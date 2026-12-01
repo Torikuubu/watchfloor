@@ -231,7 +231,7 @@ function enrichIncident(inc){
   inc.users = (kit.users || []).filter(Boolean);
   inc.systems = [inc.host, ...(kit.extraSystems || [])];
   inc.iocs = (kit.iocs || []).map(o => Object.assign({firstSeen:inc.created - (5 + Math.floor(r() * 40)) * MIN}, o));
-  inc.evidence = (kit.evidence || []).map(e => Object.assign({by:'Correlation engine', t:inc.created + Math.floor(r() * 20) * MIN}, e));
+  inc.evidence = (kit.evidence || []).map((e, k) => Object.assign({id:`ev-${inc.id}-${k}`, by:'Correlation engine', t:inc.created + Math.floor(r() * 20) * MIN}, e));
   inc.chain = inc.liveChain || kit.chain.map((c, k) => ({id:alertSeq++, t:inc.created - c.m * MIN - (kit.chain.length - k) * 7000, rule:c.rule, level:c.level, desc:c.desc, n:c.n || 1, why:c.why, agent:inc.host, ip:inc.ip}));
   inc.alertCount = inc.chain.reduce((s, c) => s + c.n, 0);
   inc.alerts = inc.chain;

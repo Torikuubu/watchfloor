@@ -126,12 +126,14 @@ function openIntel(key){
       <div><div class="sec-h">Recent sightings (${x.sightings.length})</div><div class="alerts-mini">${x.sightings.slice(0, 8).map(s => `<div><span class="muted">${fmtClock(s.t)}</span><span>${s.kind}</span><span>${esc(s.host)}</span><span>${esc(s.what)}</span></div>`).join('') || '<span class="muted" style="font-size:12.5px">No sightings in the simulated alert stream or event store.</span>'}</div></div>
       <div class="actions-row">
         <button class="btn primary" id="intelHunt">${ICON.arrow}Hunt for this</button>
+        <button class="btn" id="intelMap" data-tip="Show this indicator and what it connects to on the relationship map">${ICON.relmap}Show on map</button>
         <button class="btn" id="intelCopy">${ICON.copy}Copy</button>
         ${x.status === 'active' ? `<button class="btn" data-ist="false_positive" ${cU ? '' : 'disabled'}>Mark false positive</button><button class="btn" data-ist="expired" ${cU ? '' : 'disabled'}>Mark expired</button>` : `<button class="btn" data-ist="active" ${cU ? '' : 'disabled'}>Reactivate</button>`}
       </div>
       ${log.length ? `<div><div class="sec-h">Changes</div><ul class="timeline">${log.map(l => `<li><span class="t">${fmtClock(l.t)}</span><span class="m"></span><span>${esc(l.text)} <span class="muted">· ${esc(l.by)}</span></span></li>`).join('')}</ul></div>` : ''}
     </div>`;
   $('#drawer [data-close]').addEventListener('click', closeDrawer);
+  $('#intelMap').addEventListener('click', () => { closeDrawer(); const nid = relKey(IOC_NODE(x.type), x.value); openRelMap(x.incidents.length ? {inc:x.incidents[0], node:nid} : {mode:'global', node:nid}); });
   $('#intelHunt').addEventListener('click', () => { closeDrawer(); pushNav(); huntQuery = `"${x.value}"`; huntRange = 24; go('hunt', true); });
   $('#intelCopy').addEventListener('click', () => copyText(x.value, 'Copied', x.value));
   $$('[data-ist]', $('#drawer')).forEach(b => b.addEventListener('click', () => {

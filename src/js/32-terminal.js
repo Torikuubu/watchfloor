@@ -283,6 +283,8 @@ const TERM_COMMANDS = {
     }},
 };
 Object.assign(TERM_COMMANDS, {
+  map:{ctx:true, group:'Investigate', perm:'incidents.view', usage:'map [ID]', summary:'Open the relationship map for an incident, or the global map', complete:'incident',
+    run({args}){ const i = args[0] ? incById(args[0]) : null; if (args[0] && !i) return [termNoInc(args[0])]; return [T.ok(i ? `Opening the relationship map for ${i.id}` : 'Opening the global relationship map'), {k:'go', to:{map:i ? i.id : null}}]; }},
   context:{group:'Terminal', usage:'context [ID | clear]', summary:'Work inside one incident: commands that take an incident ID use it when you leave it out', complete:'incident',
     run({args, session}){
       if (!session) return [T.err('No session.')];

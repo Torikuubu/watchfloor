@@ -93,7 +93,7 @@ function toast(title, body, color, incId){
    - "Updates": events from notify() (new incidents, escalations, closures …), de-duplicated.
    Read state is kept per key across reloads. Items respect the viewer's permissions. */
 const NOTIF_CAT = {
-  critical:{label:'Critical incidents', c:'var(--crit)'}, unassigned:{label:'Unassigned critical or high', c:'var(--high)'},
+  critical:{label:'Critical, and new high-priority', c:'var(--crit)'}, unassigned:{label:'Unassigned P1 and P2', c:'var(--high)'},
   overdue:{label:'Past target', c:'var(--high)'}, help:{label:'Help requests', c:'var(--st-help)'},
   approval:{label:'Waiting for your approval', c:'var(--accent)'}, handover:{label:'Handover', c:'var(--med)'},
 };
@@ -108,8 +108,10 @@ function attentionItems(){
   if (can('incidents.view')){
     incidents.filter(isOpen).forEach(i => {
       const who = i.assignee ? analystById[i.assignee].name : 'unassigned', age = fmtDur(now() - i.created).trim();
+      // Critical incidents stay listed while open; high-priority (P2) ones only while new and not yet picked up, so ordinary work does not pile up here
       if (i.severity === 'critical') add('crit:' + i.id, 'critical', i.title, `${i.id} · ${who} · open ${age}`, i.created, {inc:i.id});
-      if (!i.assignee && (i.severity === 'critical' || i.severity === 'high')) add('unassigned:' + i.id, 'unassigned', i.title, `${i.id} · ${SEV_LABEL[i.severity]} · waiting ${age} for an owner`, i.created, {inc:i.id});
+      else if (i.priority === 'P2' && !i.ackAt && now() - i.created < HR) add('new:' + i.id, 'critical', `New P2: ${i.title}`, `${i.id} · ${who} · opened ${age} ago`, i.created, {inc:i.id});
+      if (!i.assignee && (i.priority === 'P1' || i.priority === 'P2')) add('unassigned:' + i.id, 'unassigned', i.title, `${i.id} · ${i.priority} · waiting ${age} for an owner`, i.created, {inc:i.id});
       if (slaBreached(i)) add('overdue:' + i.id, 'overdue', i.title, `${i.id} · ${who} · ${fmtDur(now() - slaDue(i)).trim()} past target`, slaDue(i), {inc:i.id});
       if (i.help) add('help:' + i.id, 'help', `${who === 'unassigned' ? 'Someone' : who} asked for help`, `${i.id} · ${i.title}`, i.updated, {inc:i.id});
     });
