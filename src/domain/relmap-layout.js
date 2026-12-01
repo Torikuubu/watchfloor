@@ -8,9 +8,9 @@
    3. Collision relaxation so nothing overlaps; dragged nodes stay put.
    4. Curved edge geometry and collision-free label placement.
    ========================================================= */
-const RM_R = {incident:22, alert:8, user:13, host:13, ip:13, domain:13, hash:12, other:10};
-const RM_TYPE_ORDER = ['alert', 'host', 'user', 'ip', 'domain', 'hash', 'other'];
-function rmOwners(g){
+export const RM_R = {incident:22, alert:8, user:13, host:13, ip:13, domain:13, hash:12, other:10};
+export const RM_TYPE_ORDER = ['alert', 'host', 'user', 'ip', 'domain', 'hash', 'other'];
+export function rmOwners(g){
   const own = new Map(), adj = new Map();
   g.nodes.forEach((n, id) => { own.set(id, new Set(n.type === 'incident' ? [id] : [])); adj.set(id, []); });
   g.edges.forEach(e => { if (adj.has(e.a) && adj.has(e.b)){ adj.get(e.a).push(e.b); adj.get(e.b).push(e.a); } });
@@ -27,9 +27,9 @@ function rmOwners(g){
   }
   return own;
 }
-const rmSevRank = s => ({critical:0, high:1, medium:2, low:3})[s] ?? 4;
+export const rmSevRank = s => ({critical:0, high:1, medium:2, low:3})[s] ?? 4;
 // Returns {pos: Map id→{x,y}, clusters: [{id, cx, cy, r, members}]}
-function rmClusterLayout(g, opts){
+export function rmClusterLayout(g, opts){
   const o = Object.assign({root:null, fixed:new Map()}, opts || {});
   const own = rmOwners(g), pos = new Map(), target = new Map();
   const incs = [...g.nodes.values()].filter(n => n.type === 'incident').sort((a, b) => (a.id === o.root ? -1 : b.id === o.root ? 1 : 0) || rmSevRank(a.sev) - rmSevRank(b.sev) || (b.t || 0) - (a.t || 0));
@@ -90,9 +90,9 @@ function rmClusterLayout(g, opts){
   });
   return {pos, clusters, owners:own};
 }
-const rmHash01 = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+export const rmHash01 = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
 // Quadratic curve between two entities, shortened so it starts and ends at their edges
-function rmCurve(a, b, ra, rb, id, directed){
+export function rmCurve(a, b, ra, rb, id, directed){
   const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
   const bend = Math.min(60, Math.max(12, len * .16)) * (rmHash01(id) < .5 ? -1 : 1);
   const cx = (a.x + b.x) / 2 - dy / len * bend, cy = (a.y + b.y) / 2 + dx / len * bend;
@@ -102,7 +102,7 @@ function rmCurve(a, b, ra, rb, id, directed){
   return {d:`M${s.x.toFixed(1)},${s.y.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${e.x.toFixed(1)},${e.y.toFixed(1)}`, mx, my};
 }
 // Chooses which labels to draw: highest priority first, skipping any that would overlap one already placed
-function rmLabelPlan(items){
+export function rmLabelPlan(items){
   const placed = [], show = new Set();
   items.slice().sort((a, b) => b.pri - a.pri).forEach(it => {
     const box = {x0:it.x - it.w / 2, x1:it.x + it.w / 2, y0:it.y - it.h / 2, y1:it.y + it.h / 2};

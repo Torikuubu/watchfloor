@@ -13,10 +13,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
+import {scriptSource} from '../scripts/build.mjs';
 
-const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'src', 'js');
-const files = fs.readdirSync(SRC).filter(f => f.endsWith('.js') && f !== '99-boot.js').sort();
-const code = files.map(f => fs.readFileSync(path.join(SRC, f), 'utf8')).join('\n');
+// Same source as the real build (domain modules plus src/js), minus the boot file
+const code = scriptSource({exclude:['99-boot.js']});
 // Strict-mode direct eval can read the IIFE's private bindings, so tests reach internals by name.
 const bundle = `(function(){\n${code}\n;globalThis.__wf = name => eval(name);\n})();`;
 const script = new vm.Script(bundle, {filename:'watchfloor-test-bundle.js'});

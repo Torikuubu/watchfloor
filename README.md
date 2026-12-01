@@ -12,12 +12,13 @@ see at a glance who is handling what and who needs help.
 
 ## Run it
 
-Requires Node.js 22 or later. There are no npm dependencies to install.
+Requires Node.js 22 or later. Install the one dev dependency (esbuild, pinned) first:
 
 ```sh
+npm install      # once, and after package.json changes
 npm run dev      # builds, serves http://127.0.0.1:5173 and rebuilds when src/ changes
 npm run build    # writes dist/index.html (standalone page) and dist/artifact.html
-npm test         # unit tests (Node's built-in test runner, no dependencies)
+npm test         # unit tests (Node's built-in test runner)
 npm run check    # build + syntax check + unit tests: run before every commit
 npm run sri      # re-check the Subresource Integrity hashes of the CDN scripts
 ```
@@ -30,14 +31,19 @@ any static host (for GitHub Pages, publish the `dist/` folder from a workflow).
 ```text
 src/index.html     page template (markup only) with build markers
 src/styles/*.css   styles, concatenated in file-name order
+src/domain/*.js    pure logic as ES modules (formatting, validation, relationship-map layout);
+                   no DOM or app state, imported directly by tests, shared with the API later
 src/js/*.js        application code, concatenated in file-name order inside one
-                   private scope (an IIFE), so nothing leaks into globals
-scripts/build.mjs  the build (no dependencies)
+                   private scope (an IIFE), so nothing leaks into globals; every
+                   src/domain export is available there by name
+scripts/build.mjs  the build: esbuild bundles src/domain, then the src/js files are concatenated
 scripts/dev.mjs    local dev server with rebuild on change
 scripts/sri.mjs    checks the CDN script hashes in src/index.html
-tests/             unit tests; harness.mjs loads the real src/js code into Node with a stub DOM
+tests/             unit tests; domain.test.mjs imports src/domain directly, harness.mjs loads
+                   the real app code into Node with a stub DOM
 docs/              improvement plan, security model, analytics data model, relationship map model,
-                   second-stage review (review-2.md) and architecture notes
+                   second-stage review (review-2.md), architecture notes, the full-stack plan
+                   and architecture decision records (docs/adr)
 dist/              build output (not committed)
 ```
 

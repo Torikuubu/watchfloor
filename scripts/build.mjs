@@ -2,6 +2,9 @@
 //
 //   src/index.html    page template with <!-- build:styles --> and <!-- build:scripts --> markers
 //   src/styles/*.css  concatenated in file-name order
+//   src/domain/*.js   ES modules with the pure logic (validation, formatting, layout).
+//                     esbuild bundles src/domain/index.js; every export is then made
+//                     available by name to the scripts below, so they need no imports.
 //   src/js/*.js       concatenated in file-name order and wrapped in one IIFE,
 //                     so the fragments share one private scope (no globals)
 //
@@ -16,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
+import * as esbuild from 'esbuild';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'src');
@@ -30,9 +34,29 @@ const put = (text, marker, value) => {
   return text.slice(0, at) + value + text.slice(at + marker.length);
 };
 
+// The domain modules as one script that defines a local __wfDomain object, followed by the
+// line that hands each export to the legacy scripts under its own name.
+export function domainPrelude(){
+  const opts = {entryPoints:[path.join(SRC, 'domain', 'index.js')], bundle:true, write:false, target:'es2022', charset:'utf8', legalComments:'none'};
+  // esbuild reports export names only for ES-module output, so ask once in that format
+  const names = Object.values(esbuild.buildSync({...opts, format:'esm', metafile:true}).metafile.outputs)[0].exports.slice().sort();
+  const out = esbuild.buildSync({...opts, format:'iife', globalName:'__wfDomain'});
+  if (!names.length) throw new Error('src/domain/index.js exports nothing');
+  return `${out.outputFiles[0].text}const {${names.join(', ')}} = __wfDomain;\n`;
+}
+
+// The legacy scripts behind the domain prelude. `exclude` drops files (the tests leave out the boot file).
+export function scriptSource({exclude = []} = {}){
+  const js = list(path.join(SRC, 'js'), '.js').filter(f => !exclude.includes(f)).map(f => read(path.join(SRC, 'js', f))).join('');
+  // 00-strict.js stays first so the whole scope is strict; the prelude goes right after it
+  const strict = "'use strict';\n";
+  if (!js.startsWith(strict)) throw new Error("src/js/00-strict.js must come first and contain only 'use strict';");
+  return strict + domainPrelude() + js.slice(strict.length);
+}
+
 export function build({check = false} = {}){
   const css = list(path.join(SRC, 'styles'), '.css').map(f => read(path.join(SRC, 'styles', f))).join('');
-  const js = list(path.join(SRC, 'js'), '.js').map(f => read(path.join(SRC, 'js', f))).join('');
+  const js = scriptSource();
   const bundle = `(function(){\n${js}})();\n`;
   if (check) new vm.Script(bundle, {filename:'watchfloor-bundle.js'}); // throws on syntax errors
 

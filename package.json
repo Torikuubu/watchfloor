@@ -13,5 +13,8 @@
     "check": "node scripts/build.mjs --check && node --test \"tests/*.test.mjs\"",
     "dev": "node scripts/dev.mjs",
     "sri": "node scripts/sri.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.5"
   }
 }

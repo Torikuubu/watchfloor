@@ -3,29 +3,17 @@
    ========================================================= */
 const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.from(r.querySelectorAll(s));
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let seed = 20261201;
 const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
 const pick = a => a[Math.floor(rnd() * a.length)];
-const MIN = 60000, HR = 3600000;
 const now = () => Date.now();
 const T0 = now();
-const clone = o => JSON.parse(JSON.stringify(o));
 const store = {
   get(k, d){ try { const v = localStorage.getItem('watchfloor:' + k); return v ? JSON.parse(v) : d; } catch(e){ return d; } },
   set(k, v){ try { localStorage.setItem('watchfloor:' + k, JSON.stringify(v)); } catch(e){ if (!store.warned){ store.warned = true; setTimeout(() => toast('Changes not saved', 'Browser storage is full or blocked, so this change will be lost on reload.', 'var(--crit)'), 0); } } }
 };
-function fmtDur(ms){
-  ms = Math.max(0, ms);
-  const m = Math.round(ms / MIN);
-  if (m < 60) return m + 'm';
-  const h = Math.floor(m / 60), mm = m % 60;
-  if (h < 24) return h + 'h ' + (mm ? mm + 'm' : '');
-  const d = Math.floor(h / 24); return d + 'd ' + (h % 24) + 'h';
-}
 function fmtClock(t){ return new Date(t).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', hour12: !prefs.h24}); }
 function fmtClockS(t){ return new Date(t).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit', hour12: !prefs.h24}); }
-const initials = n => n.split(/\s+/).map(p => p[0]).slice(0,2).join('').toUpperCase();
 const ICON = {
   x:'<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
   plus:'<svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',

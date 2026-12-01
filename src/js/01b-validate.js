@@ -6,28 +6,6 @@
    a source of truth. Output is still escaped with esc() when rendered;
    validation keeps values well-formed, escaping keeps them inert.
    ========================================================= */
-// Control characters, zero-width characters and bidirectional overrides (used to disguise text)
-const UNSAFE_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F​-‏‪-‮⁦-⁩﻿]/g;
-function cleanText(v, max = 200, multiline = false){
-  let s = typeof v === 'string' ? v : v == null ? '' : typeof v === 'number' ? String(v) : '';
-  s = s.replace(UNSAFE_CHARS, '');
-  s = multiline ? s.replace(/\r\n?/g, '\n').replace(/\n{4,}/g, '\n\n\n') : s.replace(/\s+/g, ' ');
-  return s.trim().slice(0, max);
-}
-const isTime = v => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
-function clampInt(v, min, max, d){
-  if (v === '' || v === null || typeof v === 'boolean') return d;
-  const n = Math.round(Number(v));
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
-}
-const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
-const oneOf = (v, list, d) => list.includes(v) ? v : d;
-const bool = (v, d) => typeof v === 'boolean' ? v : d;
-// A URL is only accepted with an explicit http(s) scheme, so "javascript:" and friends never get through
-function httpUrl(v){
-  if (typeof v !== 'string' || v.length > 300) return null;
-  try { const u = new URL(v.trim()); return u.protocol === 'https:' || u.protocol === 'http:' ? u.href.replace(/\/$/, '') : null; } catch(e){ return null; }
-}
 // Read from storage, keeping the value only if `ok` accepts it
 function storeGet(k, d, ok){ const v = store.get(k, d); try { return ok(v) ? v : d; } catch(e){ return d; } }
 
@@ -74,8 +52,6 @@ function sanitizePrefs(saved, d){
 }
 
 /* ---------- Other stored records. Each cleaner returns valid data or null (caller uses its default). */
-const SAFE_ID = /^[\w-]{1,60}$/;
-const cleanList = (v, max, fn) => Array.isArray(v) ? v.slice(0, max).map(x => { try { return isObj(x) ? fn(x) : null; } catch(e){ return null; } }).filter(Boolean) : null;
 function cleanPlaybooks(v){
   const l = cleanList(v, 50, p => {
     if (!SAFE_ID.test(p.id) || !Array.isArray(p.steps)) return null;

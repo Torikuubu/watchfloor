@@ -2,8 +2,10 @@
 
 ## How it works today
 
-- **No dependencies, one page.** `scripts/build.mjs` concatenates `src/styles/*.css`
-  and `src/js/*.js` in file-name order into `dist/index.html`. The JavaScript
+- **One page, one dev dependency.** `scripts/build.mjs` bundles the ES modules in
+  `src/domain` with esbuild, then concatenates `src/styles/*.css` and `src/js/*.js`
+  in file-name order into `dist/index.html`. Every `src/domain` export is declared
+  by name at the top of the shared scope, so the scripts use it without imports. The JavaScript
   runs inside one function (an IIFE), so every top-level name is shared by all
   files but nothing leaks into `window`.
 - **Load order is the module system.** The number prefix decides order:
@@ -50,13 +52,17 @@
 
 Each step leaves the app working and publishable.
 
-1. **ES modules for the pure parts first.** Turn `01-utils`, `01b-validate`,
+1. **ES modules for the pure parts first.** *In progress:* `src/domain` holds
+   formatting (`esc`, `fmtDur`, ...), validation primitives (`cleanText`,
+   `clampInt`, `httpUrl`, ...) and the relationship-map layout engine;
+   `tests/domain.test.mjs` imports them directly and checks they stay free of
+   browser and app globals. Next: roster and shifts, sample history, analytics,
+   the terminal interpreter, the relationship model. Turn `01-utils`, `01b-validate`,
    `05b-roster`, `06-data-history`, `33-analytics-data` and the terminal
    interpreter into modules with explicit `import`/`export`. Tests import them
    directly; `eval` is no longer needed for them. Publishing still needs one
-   file, so the build would bundle modules. That needs either a small
-   hand-written bundler in `scripts/build.mjs` or a dev dependency such as
-   esbuild. **Choosing a bundler is a decision for the project owner.**
+   file, so the build would bundle modules. The owner chose esbuild as a dev
+   dependency ([ADR-0001](adr/0001-full-stack-technology.md)).
 2. **One state store with named mutations.** A `state.js` that owns incidents,
    alerts, runs and the rest, and is the only place that changes them:
    `assignIncident`, `addNote`, `addEvidence`, `setActionState`, `escalate`,
