@@ -68,7 +68,7 @@ textarea.input{height:auto;min-height:70px;padding:8px 10px;resize:vertical}
 .btn.primary:hover{filter:brightness(1.08)}
 .btn.danger{color:var(--crit);border-color:color-mix(in srgb,var(--crit) 40%,var(--line))}
 .btn.sm{height:30px;padding:0 10px;font-size:12.5px}
-.toggle{position:relative;width:40px;height:22px;flex:none}
+.toggle{position:relative;display:inline-block;vertical-align:middle;width:40px;height:22px;flex:none} /* inline-block: an inline span has no size, which left the hidden checkbox 0x0 and unclickable */
 .toggle input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
 .toggle span{position:absolute;inset:0;border-radius:11px;background:var(--surface-3);border:1px solid var(--line);transition:.2s;pointer-events:none}
 .toggle span::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:.2s}

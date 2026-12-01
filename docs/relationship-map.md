@@ -107,3 +107,55 @@ Implemented as planned, with these choices made during testing:
   is never hidden by an earlier filter.
 - Limits: expansion adds up to 25 known connections and 10 derived ones per
   entity and says when it is limited.
+
+## 7. Redesign (version 2 of the view)
+
+### Why the first version looked basic
+
+| Problem | Effect |
+| --- | --- |
+| Generic force layout with no structure | Everything drifts into one tangle; you cannot see which entities belong to which incident |
+| Every entity the same size, thin outline, flat fill | No visual hierarchy: an incident looks as important as an alert |
+| Straight grey lines, labels only on some edges | Direction and meaning of a connection are invisible; parallel lines blur together |
+| Labels drawn for everything | Overlapping, unreadable text at every zoom level |
+| Graph boxed inside a card next to a second card | Small canvas, heavy chrome, does not feel like an investigation tool |
+| Selection only outlines one node | The analyst cannot see direct versus indirect connections, nor isolate a neighbourhood |
+| No motion | Nothing says "this link is unresolved" or "this incident is active" |
+
+### What changes (view only; the model, rules, permissions and entry points stay as they are)
+
+- **Full-bleed dark canvas** (always dark, like the terminal) with a subtle grid, a compact
+  floating toolbar, a collapsible right-hand details panel, a compact legend and zoom controls.
+- **Cluster layout**: every entity is assigned to the incident(s) it belongs to. Each incident is
+  the centre of its own cluster with alerts on an inner ring and hosts, users and indicators on an
+  outer ring grouped by type; entities shared by several incidents sit between their clusters, so
+  shared infrastructure literally bridges them. Clusters get a soft tinted boundary and a title.
+- **Distinct node identities**: size by importance (incidents largest), type colour, gradient fill,
+  line icon, severity ring and soft glow for incidents, a slow pulse for open critical/high ones.
+- **Curved, directional edges** with arrowheads, coloured and styled by status (confirmed solid,
+  inferred dashed teal, suspected amber with a slow flowing dash). Edge labels appear on hover,
+  selection and focus instead of everywhere.
+- **Label placement**: labels are placed by priority (selection, incidents, neighbours, then the rest)
+  and skipped when they would overlap; zooming in reveals more.
+- **Highlighting**: hovering lights a node's direct connections; selecting dims the graph and shows
+  direct (bright) and indirect (two-step, softer) connections.
+- **Focus mode** (zoom to and emphasise a node's neighbourhood), **isolate** (show only a node and
+  its neighbours), **collapse/expand clusters**, **smooth fly-to** on search and selection,
+  **reset layout**.
+- **Details panel**: identity and status, key facts, associated incidents, relationships grouped by
+  type with status and time, evidence for a selected connection, and investigation actions.
+
+### As built
+
+- Rendering stays SVG (accessible, testable, fast enough at this scale): incident view about 20 ms,
+  global view with about 80 entities and 50 clusters about 250 ms including layout.
+- `34a-relmap-layout.js` holds the layout engine (ownership, cluster placement, collision relaxation,
+  curved edges, label placement) with no DOM code, and is unit-tested.
+- Layout responds to the map's own width (container queries): wide = side panel beside the graph,
+  medium = panel over the graph, narrow = bottom sheet; the camera keeps the selection in the visible area.
+- **Model change found during testing**: in the global view, a simulated campaign of many account-takeover
+  incidents sharing one compromised account produced 79 pairwise suggestions. Suggestions are now
+  chained in time order (each incident to the nearest earlier one sharing the indicator within 72 hours):
+  the campaign stays connected with n-1 suggestions instead of n(n-1)/2, each still stating its reason.
+- Motion: slow dash flow on suspected links, a slow pulse on open critical/high incidents, a rotating ring on
+  the selection; all off when the system asks for reduced motion.

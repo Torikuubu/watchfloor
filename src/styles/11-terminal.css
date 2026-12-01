@@ -1,9 +1,16 @@
-/* ---------- Analyst terminal: always dark, in both themes */
+/* ---------- Analyst terminal: dark by default; light when the app is in light mode (system or manual) */
 :root{
   --term-bg:#0B0F15; --term-bar:#121823; --term-line:#222C3B; --term-fg:#D7DEE8; --term-dim:#8794A7;
   --term-prompt:#5CC8FF; --term-cmd:#FFFFFF; --term-ok:#4ADE80; --term-warn:#FBBF24; --term-err:#F87171;
   --term-head:#EEF3F8; --term-sec:#A5B4FC; --term-link:#7DD3FC; --term-sim:#FBBF24;
 }
+/* Terminal follows the app theme */
+@media (prefers-color-scheme: light){ :root:not([data-theme="dark"]){ --term-bg:#f8fafd; --term-bar:#eef2f8; --term-line:#d6dde8; --term-fg:#1e293b; --term-dim:#5b6b82;
+    --term-prompt:#1d64c8; --term-cmd:#0b1220; --term-ok:#0e7a52; --term-warn:#9a5b00; --term-err:#c0263a;
+    --term-head:#0b1220; --term-sec:#4338ca; --term-link:#1d5fd0; --term-sim:#9a5b00; } }
+:root[data-theme="light"]{ --term-bg:#f8fafd; --term-bar:#eef2f8; --term-line:#d6dde8; --term-fg:#1e293b; --term-dim:#5b6b82;
+    --term-prompt:#1d64c8; --term-cmd:#0b1220; --term-ok:#0e7a52; --term-warn:#9a5b00; --term-err:#c0263a;
+    --term-head:#0b1220; --term-sec:#4338ca; --term-link:#1d5fd0; --term-sim:#9a5b00; }
 .term{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--term-bg);color:var(--term-fg);border:1px solid var(--term-line);border-radius:12px;overflow:hidden;
   font-family:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:13px;line-height:1.55}
 #view-terminal{height:100%}

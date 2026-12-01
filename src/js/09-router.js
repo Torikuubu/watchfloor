@@ -66,7 +66,7 @@ function renderBackBtn(){
   b.hidden = !top;
   if (!top) return;
   const t = VIEWS[top.view] ? VIEWS[top.view].title : 'previous page';
-  b.innerHTML = `${ICON.left}<span>${esc(t)}</span>`;
+  b.innerHTML = `${ICON.left}<span>Back</span>`;
   b.title = `Back to ${t} (Backspace)`;
   b.setAttribute('aria-label', `Back to ${t}`);
 }
@@ -81,7 +81,7 @@ function show(v){
   $$('#nav a').forEach(a => { if (a.dataset.view === v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   $('#pageTitle').textContent = VIEWS[v].title;
   $('#pageSub').textContent = VIEWS[v].sub();
-  $('#content').classList.toggle('flush', ok && v === 'floor');
+  $('#content').classList.toggle('flush', ok && (v === 'floor' || v === 'relmap'));
   if (changed) $('#content').scrollTop = 0;
   if (ok) VIEWS[v].render(true); else renderNoAccess(v);
   if (v !== 'floor' || !ok) stop3D();

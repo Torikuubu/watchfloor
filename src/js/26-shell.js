@@ -42,7 +42,9 @@ function toggleRail(){
 function renderRailLabels(){
   const c = $('#app').classList.contains('collapsed') && !isNarrow();
   const t = isNarrow() ? 'Open menu' : c ? 'Expand sidebar ( [ )' : 'Collapse sidebar ( [ )';
-  ['#menuBtn', '#railToggle'].forEach(s => { $(s).title = t; $(s).setAttribute('aria-label', t.replace(/ \( \[ \)$/, '')); });
+  // The rail-edge toggle collapses the rail on wide screens; the top-bar menu button only exists on narrow ones, where it opens the slide-out menu
+  $('#railToggle').title = t; $('#railToggle').setAttribute('aria-label', t.replace(/ \( \[ \)$/, ''));
+  $('#menuBtn').title = 'Open menu'; $('#menuBtn').setAttribute('aria-label', 'Open menu');
 }
 $('#menuBtn').addEventListener('click', toggleRail);
 $('#railToggle').addEventListener('click', toggleRail);

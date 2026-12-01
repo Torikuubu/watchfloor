@@ -71,7 +71,7 @@ function renderThemeBtn(){
   b.setAttribute('aria-label', d ? 'Switch to light mode' : 'Switch to dark mode');
   b.title = d ? 'Switch to light mode' : 'Switch to dark mode';
 }
-$('#themeBtn').addEventListener('click', () => {
+if ($('#themeBtn')) $('#themeBtn').addEventListener('click', () => {
   prefs.theme = isDark() ? 'light' : 'dark'; savePrefs(); applyTheme();
   if (current === 'preferences') renderPrefs();
   renderProfilePop();

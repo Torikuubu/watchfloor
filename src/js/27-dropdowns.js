@@ -50,7 +50,7 @@ function ddOpenFor(sel, btn){
   ddClose();
   if (sel.disabled) return;
   const opts = Array.from(sel.options), searchable = opts.length > 8;
-  ddMenu.innerHTML = (searchable ? `<input class="input dd-search" placeholder="Type to filter" aria-label="Filter options" autocomplete="off">` : '') + `<div class="dd-list" tabindex="-1"></div>`;
+  ddMenu.innerHTML = (searchable ? `<label class="dd-filter"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input class="dd-search" placeholder="Filter" aria-label="Filter options" autocomplete="off" spellcheck="false"></label>` : '') + `<div class="dd-list" tabindex="-1"></div>`;
   const list = ddMenu.querySelector('.dd-list');
   ddOpen = {sel, btn, items:[], active:0};
   const render = q => {

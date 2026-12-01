@@ -99,7 +99,7 @@ function termMount(){
   dock.hidden = onPage || !termState.dockOpen || !allowed;
   dock.classList.toggle('tall', termState.tall);
   el.classList.toggle('in-dock', !onPage);
-  const btn = $('#termBtn'); btn.hidden = !allowed; btn.setAttribute('aria-pressed', String(termState.dockOpen && !onPage));
+  const btn = $('#termBtn'); if (btn){ btn.hidden = !allowed; btn.setAttribute('aria-pressed', String(termState.dockOpen && !onPage)); }
   termRenderAll();
 }
 function termToggleDock(open){
@@ -220,7 +220,7 @@ function termHint(v, options){
 }
 
 /* ---------- Opening it from anywhere */
-$('#termBtn').addEventListener('click', () => termToggleDock());
+if ($('#termBtn')) $('#termBtn').addEventListener('click', () => termToggleDock());
 document.addEventListener('keydown', e => {
   if (e.ctrlKey && (e.key === '`' || e.code === 'Backquote') && !wallOn){ e.preventDefault(); termToggleDock(); }
 });

@@ -31,7 +31,7 @@
 .icon-btn{display:inline-grid;place-items:center;width:36px;height:36px;border-radius:8px;border:1px solid var(--line);background:var(--surface-2);color:var(--fg);position:relative}
 .icon-btn:hover{background:var(--surface-3)}
 .icon-btn.ghost{border-color:transparent;background:transparent}
-.menu-btn{display:inline-grid}
+.menu-btn{display:none} /* narrow screens only, see 99-responsive.css */
 .page-title{display:flex;flex-direction:column;min-width:0}
 .page-title h1{font-size:18px;font-weight:600;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .page-title p{margin:0;font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -52,3 +52,8 @@
 .content.flush{padding:0;overflow:hidden}
 .view{display:flex;flex-direction:column;gap:18px;min-height:100%}
 
+
+/* The rail's simulated-data note is a button that shows or hides the explanation banner */
+button.conn{width:100%;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:10px}
+button.conn:hover{background:var(--surface-2)}
+button.conn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

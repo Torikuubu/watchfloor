@@ -59,18 +59,22 @@ function relIndex(){
     const [x, y] = pair.split('|'); if (!incidents.some(i => i.id === x) || !incidents.some(i => i.id === y)) return;
     edge(relKey('incident', x), relKey('incident', y), 'related', 'confirmed', `Confirmed by ${l.by}: ${l.reason}`, [{t:l.t, text:`${l.by} linked ${x} and ${y}: ${l.reason}`, inc:x}], {review:l});
   });
-  for (let p = 0; p < incidents.length; p++) for (let q = p + 1; q < incidents.length; q++){
-    const A = incidents[p], B = incidents[q], pair = [A.id, B.id].sort().join('|');
-    if (reviewed.has(pair)) continue;
-    if (Math.abs(A.created - B.created) > REL_WINDOW) continue;
-    const strong = o => REL_STRONG.includes(o.verdict) && !(IOC_NODE(o.type) === 'ip' && isPrivateIp(o.value));
-    const shared = (A.iocs || []).filter(strong).filter(o => (B.iocs || []).some(x => strong(x) && x.value.toLowerCase() === o.value.toLowerCase()));
-    if (!shared.length) continue;
+  // Suggestions: incidents that record the same strong indicator are chained in time order (each to the nearest
+  // earlier one within the window), so a campaign of n incidents gives n-1 suggestions, not every pair
+  const strong = o => REL_STRONG.includes(o.verdict) && !(IOC_NODE(o.type) === 'ip' && isPrivateIp(o.value));
+  const byValue = new Map();
+  incidents.forEach(i => (i.iocs || []).filter(strong).forEach(o => { const v = o.value.toLowerCase(); if (!byValue.has(v)) byValue.set(v, new Map()); byValue.get(v).set(i.id, {i, o}); }));
+  const pairs = new Map();
+  byValue.forEach(m => { const l = [...m.values()].sort((a, b) => a.i.created - b.i.created);
+    for (let k = 1; k < l.length; k++){ const A = l[k - 1].i, B = l[k].i; if (B.created - A.created > REL_WINDOW) continue;
+      const pair = [A.id, B.id].sort().join('|'); if (reviewed.has(pair)) continue;
+      if (!pairs.has(pair)) pairs.set(pair, {A, B, shared:[]}); pairs.get(pair).shared.push(l[k].o); } });
+  pairs.forEach(({A, B, shared}) => {
     const gap = fmtDur(Math.abs(A.created - B.created)).trim();
     edge(relKey('incident', A.id), relKey('incident', B.id), 'related', 'suspected',
       `Suggested, not confirmed: both incidents record ${shared.map(o => o.value).join(', ')} as ${shared.map(o => o.verdict.toLowerCase()).filter((v, k, a) => a.indexOf(v) === k).join('/')}, and they were opened ${gap} apart. Review before treating them as one campaign.`,
       [...shared.map(o => ({t:Math.min(A.created, B.created), text:`Shared ${o.type}: ${o.value} (${o.verdict})`, inc:A.id})), {t:A.created, text:`${A.id} opened`, inc:A.id}, {t:B.created, text:`${B.id} opened`, inc:B.id}], {shared:shared.map(o => o.value)});
-  }
+  });
   const adj = new Map(); nodes.forEach((_, id) => adj.set(id, []));
   edges.forEach(e => { adj.get(e.a).push(e.id); adj.get(e.b).push(e.id); });
   return {nodes, edges, adj};

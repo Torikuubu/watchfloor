@@ -453,3 +453,26 @@ Plan, data model and test approach: [relationship-map.md](relationship-map.md).
 
 Measured in the browser: incident view renders in about 20 ms, the global view (about 80 entities) in about 190 ms including layout.
 Still to do: shared geometry in the 3D floor and the other open items in [review-2.md](review-2.md#10-not-done-in-this-round); relationship map layout is a simple force simulation, so very large global views (hundreds of incidents) would need clustering.
+
+## Relationship map redesign log
+
+Rationale and as-built notes: [relationship-map.md, section 7](relationship-map.md#7-redesign-version-2-of-the-view).
+
+| Area | What changed |
+| --- | --- |
+| Presentation | Full-bleed, always-dark canvas (radial navy gradient, subtle grid); compact glass toolbar; collapsible details panel; compact legend; zoom controls; count and "to review" pills. Incidents are glowing hexagons with severity colour, a dotted orbit ring and a slow pulse when open and critical/high; other entities have distinct shapes, colours and line icons. |
+| Layout | Cluster layout per incident (alerts inner ring, other entities outer ring grouped by type), shared entities between clusters, tinted cluster boundaries with titles, collision-free placement, priority-based label placement with no overlaps. |
+| Connections | Curved, directional (arrowheads) where the relationship has a direction; confirmed solid blue-grey, inferred dashed teal, suspected dotted amber with a slow flow; labels on hover, selection and focus. |
+| Interaction | Hover highlight of direct connections; selection dims the rest and shows direct and indirect connections; focus mode with fly-to; isolate; collapse and expand clusters; search including entities not yet on the map; filters popover (time, entity types, status, relationship type, severity); reset layout; table view; drag, wheel and pinch zoom; Esc clears. |
+| Model | Incident suggestions chained in time order instead of pairwise (79 → 26 in a heavily simulated browser), see the as-built notes. Relationship rules, reasons, evidence, review, permissions and entry points are otherwise unchanged. |
+| Tests | 65 in total: chained suggestions, and the layout engine (every entity placed, no overlaps, owners assigned, label collision avoidance). |
+
+## Owner comments (artifact review)
+
+| Comment | Change |
+| --- | --- |
+| Back button shows the page name | Arrow and "Back"; the destination stays in the tooltip and accessible name |
+| Sidebar button in the top bar does not fit | Hidden on wide screens (the rail-edge toggle and `[` remain); on narrow screens it is a menu icon labelled "Open menu" that opens the slide-out navigation |
+| Top bar has too many things | Keeps title, search, shift, notifications and profile (plus Back when there is history). Theme is in the profile menu; the terminal stays in the navigation and on Ctrl+`; the "Sample data" chip is gone, and the side rail's "Simulated data" note now shows or hides the explanation banner, so the data is still labelled on every page |
+| Dropdown filter field and scrollbar do not fit | Filter row sits flush in the menu with a search icon and divider; thin theme-coloured scrollbar in light and dark |
+| Terminal should follow the display mode | Light palette when the app is light (system or manual); dark otherwise |

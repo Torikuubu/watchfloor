@@ -45,19 +45,17 @@
       <a href="#preferences" data-view="preferences"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Preferences</span></a>
     </nav>
     <div class="rail-foot">
-      <div class="conn" data-tip="Every incident, alert, agent and person in Watchfloor is made-up sample data. No live data source is connected."><i class="dot sim" id="connDot"></i><div class="txt"><b>Simulated data</b><span id="connTxt">No live data source connected</span></div></div>
+      <button type="button" class="conn" id="simToggle" aria-controls="simBanner" data-tip="Every incident, alert, agent and person in Watchfloor is made-up sample data. No live data source is connected. Click to show or hide the explanation."><i class="dot sim" id="connDot"></i><div class="txt"><b>Simulated data</b><span id="connTxt">No live data source connected</span></div></button>
       <div class="save-state" id="saveState" role="status" hidden></div>    </div>
   </aside>
 
   <div class="main">
     <header class="topbar">
-      <button class="icon-btn ghost menu-btn" id="menuBtn" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+      <button class="icon-btn ghost menu-btn" id="menuBtn" aria-label="Open menu" title="Open menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       <button class="back-btn" id="backBtn" hidden></button>
       <div class="page-title"><h1 id="pageTitle">Overview</h1><p id="pageSub">Shift status at a glance</p></div>
       <label class="search" for="globalSearch"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="globalSearch" placeholder="Search incidents, hosts, IPs, rule IDs" autocomplete="off"><kbd>/</kbd></label>
-      <button class="demo-chip" id="simChip" type="button" data-tip="Everything shown is simulated sample data. Click to show or hide the explanation.">Sample data</button>
       <div class="shift" id="shiftChip"></div>
-      <button class="icon-btn" id="termBtn" aria-label="Terminal panel" title="Terminal panel (Ctrl+`)" data-perm="terminal.use"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg></button>
       <button class="icon-btn" id="themeBtn" aria-label="Switch theme" title="Switch theme"></button>
       <button class="icon-btn" id="bellBtn" aria-label="Notifications"><svg class="i" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1112 0v5l1.5 2h-15L6 16z"/><path d="M10 20a2 2 0 004 0"/></svg><span class="badge-dot" id="bellCount" hidden>0</span></button>
       <button class="me-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false" aria-label="Your profile"></button>

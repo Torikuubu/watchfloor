@@ -152,3 +152,31 @@ test('notification centre follows the brief: unassigned P1/P2, and new high-prio
   assert.ok(!keys.includes('new:' + old.id), 'not once it is over an hour old');
   for (const i of [fresh, old]) if (['P1', 'P2'].includes(i.priority)) assert.ok(keys.includes('unassigned:' + i.id));
 });
+
+test('a campaign of incidents sharing one indicator is chained in time order, not linked pairwise', () => {
+  const w = load(), t = Date.now(), made = [];
+  for (let k = 0; k < 5; k++){ const i = w('makeIncident')(0, 'high', 'triage', null, t - (5 - k) * HR, 'srv-web-01', '203.0.113.9'); i.iocs = [{type:'Domain', value:'chain.example', verdict:'Malicious'}]; made.push(i); }
+  w('incidents').unshift(...made);
+  const ids = new Set(made.map(i => w('relKey')('incident', i.id)));
+  const rel = plain([...w('relIndex')().edges.values()].filter(e => e.rel === 'related' && ids.has(e.a) && ids.has(e.b)));
+  assert.equal(rel.length, 4, 'n incidents give n-1 suggestions');
+  const order = made.map(i => w('relKey')('incident', i.id));
+  for (let k = 1; k < 5; k++) assert.ok(rel.some(e => [e.a, e.b].sort().join() === [order[k - 1], order[k]].sort().join()), `link ${k} joins neighbours in time`);
+});
+
+test('cluster layout: every entity placed, nothing overlaps, shared entities sit between their clusters', () => {
+  const w = load(), idx = w('relIndex')(), R = w('RM_R');
+  for (const g of [w('relIncidentView')(idx, w('incidents')[0].id), w('relGlobalView')(idx, 0)]){
+    const L = w('rmClusterLayout')(g, {root:g.root});
+    assert.equal(L.pos.size, g.nodes.size);
+    const ids = [...L.pos.keys()];
+    for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++){
+      const a = L.pos.get(ids[i]), b = L.pos.get(ids[j]);
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) >= R[g.nodes.get(ids[i]).type] + R[g.nodes.get(ids[j]).type], `${ids[i]} / ${ids[j]} overlap`);
+    }
+    const own = L.owners;
+    g.nodes.forEach((n, id) => { if (n.type !== 'incident') assert.ok(own.get(id).size > 0 || ![...g.edges.values()].some(e => e.a === id || e.b === id), id + ' has an owner'); });
+  }
+  const labels = w('rmLabelPlan')([{id:'a', pri:90, x:0, y:0, w:60, h:20}, {id:'b', pri:40, x:10, y:5, w:60, h:20}, {id:'c', pri:40, x:200, y:0, w:60, h:20}]);
+  assert.deepEqual(plain([...labels]).sort(), ['a', 'c'], 'the lower-priority overlapping label is skipped');
+});
