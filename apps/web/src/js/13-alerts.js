@@ -68,15 +68,20 @@ function alRows(){
       <td style="text-align:right">${a.promoted ? `<button class="link-btn" data-inc="${a.promoted}">${a.promoted}</button>` : a.level >= 7 ? `<button class="btn sm" data-promote="${a.id}" ${can('incidents.create') ? '' : 'disabled title="Your role cannot create incidents"'}>Promote</button>` : ''}</td>
     </tr>`).join('') || `<tr><td colspan="8"><div class="empty">No alerts match these filters.</div></td></tr>`}</tbody></table>`;
 }
-function promoteAlert(al){
-  if (API_MODE) return notInApiMode('Promoting alerts');
+async function promoteAlert(al){
+  // In API mode the server makes the incident and marks the alert (ADR-0005)
+  if (API_MODE){ const made = await promoteAlertOnServer(al); if (made) announcePromotion(made); return made; }
   const tIdx = Math.max(0, TPL.findIndex(t => t.rule === al.rule));
   const sev = al.level >= 12 ? 'high' : al.level >= 10 ? 'medium' : 'low';
   const inc = makeIncident(tIdx, sev, 'new', null, now(), al.agent, al.ip);
   inc.title = al.desc.charAt(0).toUpperCase() + al.desc.slice(1); inc.rule = al.rule; inc.level = al.level;
   inc.timeline[0].text = `Promoted from alert ${al.id} (rule ${al.rule}, level ${al.level})`;
   addIncident(inc); markAlertPromoted(al, inc.id);
-  toast(`${inc.id} created`, 'Promoted from the alert stream', sevColor(sev), inc.id);
-  chatNotify(sev === 'high' ? 'high' : null, `New high incident: ${inc.title}`, `${inc.id} on ${inc.host} · promoted by ${meName()}`, inc.id);
+  announcePromotion(inc);
+  return inc;
+}
+function announcePromotion(inc){
+  toast(`${inc.id} created`, 'Promoted from the alert stream', sevColor(inc.severity), inc.id);
+  chatNotify(inc.severity === 'high' ? 'high' : null, `New high incident: ${inc.title}`, `${inc.id} on ${inc.host} · promoted by ${meName()}`, inc.id);
 }
 

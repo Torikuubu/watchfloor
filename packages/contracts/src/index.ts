@@ -223,6 +223,12 @@ export type AlertListQuery = z.infer<typeof AlertListQuery>;
 export const AlertList = z.object({items: z.array(Alert), nextCursor: z.string().nullable()});
 export type AlertList = z.infer<typeof AlertList>;
 
+/* Promoting an alert to an incident (ADR-0005): POST /api/v1/alerts/:id/promote, incidents.create.
+   The same rules as the web app's Promote button: level 7 and up, once per alert. */
+export const AlertId = z.coerce.number().int().nonnegative().max(2147483647);
+export const PROMOTE_MIN_LEVEL = 7;
+export const severityForAlertLevel = (level: number): 'high' | 'medium' | 'low' => level >= 12 ? 'high' : level >= 10 ? 'medium' : 'low';
+
 /* ---------- Changing incidents (ADR-0003): one command at a time, with optimistic locking */
 
 // The same cleaning as the web app's cleanText(): no control, zero-width or direction-override
@@ -327,6 +333,7 @@ export const RunDecision = z.object({approve: z.boolean()}).strict();
 export const ServerEvent = z.discriminatedUnion('type', [
   z.object({type: z.literal('incident.changed'), id: IncidentId, version: z.number().int().positive()}),
   z.object({type: z.literal('run.changed'), id: RunId, state: z.enum(RUN_STATES)}),
+  z.object({type: z.literal('alert.changed'), id: z.number().int().nonnegative(), incident: IncidentId}),
   z.object({type: z.literal('hello'), at: Timestamp}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;

@@ -4,7 +4,7 @@
    version the browser saw (optimistic locking). Then it is audited and announced. */
 import {randomBytes} from 'node:crypto';
 import type {Prisma, PrismaClient} from '@prisma/client';
-import {OPEN_STATUSES, type CommandRequest, type CreateIncident, type IncidentCommand, type IncidentDetail} from '@watchfloor/contracts';
+import {OPEN_STATUSES, PROMOTE_MIN_LEVEL, severityForAlertLevel, type CommandRequest, type CreateIncident, type IncidentCommand, type IncidentDetail} from '@watchfloor/contracts';
 import type {AuditLog} from './audit.ts';
 import type {Principal, RequestMeta} from './auth.ts';
 import type {PrismaStore} from './db.ts';
@@ -12,7 +12,8 @@ import type {PrismaStore} from './db.ts';
 export class CommandError extends Error {
   constructor(readonly code: 'bad_request' | 'not_found' | 'conflict', message: string, public current?: IncidentDetail) { super(message); }
 }
-export type ChangeEvent = {type: 'incident.changed'; id: string; version: number} | {type: 'run.changed'; id: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'rejected'};
+export type ChangeEvent = {type: 'incident.changed'; id: string; version: number} | {type: 'run.changed'; id: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'rejected'}
+  | {type: 'alert.changed'; id: number; incident: string};
 export type Publish = (e: ChangeEvent) => void;
 
 const STATUS_LABEL: Record<string, string> = {new: 'New', triage: 'Triage', in_progress: 'In progress', contained: 'Contained', resolved: 'Resolved', false_positive: 'False positive'};
@@ -144,6 +145,14 @@ async function plan(tx: Prisma.TransactionClient, cur: Prisma.IncidentGetPayload
 export interface Commands {
   run(id: string, req: CommandRequest, actor: Principal, meta: RequestMeta): Promise<IncidentDetail>;
   create(body: CreateIncident, actor: Principal, meta: RequestMeta): Promise<IncidentDetail>;
+  promote(alertId: number, actor: Principal, meta: RequestMeta): Promise<IncidentDetail>;
+}
+
+// The next incident number. Call inside a transaction: the lock holds until it ends.
+async function nextIncidentId(tx: Prisma.TransactionClient) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(7242002)`;
+  const ids = await tx.incident.findMany({select: {id: true}});
+  return `INC-${ids.reduce((m, r) => Math.max(m, Number(r.id.slice(4)) || 0), 4000) + 1}`;
 }
 
 export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: AuditLog, publish: Publish, now: () => Date = () => new Date()): Commands {
@@ -199,11 +208,7 @@ export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: Au
           if (!a || !a.active) throw new CommandError('bad_request', 'That analyst is not on the roster.');
           assignee = a.name;
         }
-        // One new number at a time
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(7242002)`;
-        const ids = await tx.incident.findMany({select: {id: true}});
-        const next = ids.reduce((m, r) => Math.max(m, Number(r.id.slice(4)) || 0), 4000) + 1;
-        const newId = `INC-${next}`;
+        const newId = await nextIncidentId(tx);
         await tx.incident.create({data: {id: newId, title: type.name, severity: body.severity, status: assignee ? 'triage' : 'new', priority: PRIORITY[body.severity],
           assignee, host: body.host, ip: body.ip, tactic: type.tactic, description: type.description, incidentType: type.name, rule: type.rule, level: type.level,
           ruleGroups: type.ruleGroups, technique: type.technique, techniqueName: type.techniqueName, ackAt: assignee ? at : null,
@@ -215,6 +220,40 @@ export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: Au
       });
       await audit({actorId: actor.userId, actorName: actor.name, action: 'incident.create', target: id, ...meta, details: {severity: body.severity, assigned: !!body.assignee}});
       publish({type: 'incident.changed', id, version: 1});
+      return (await store.getIncident(id))!;
+    },
+
+    // Same result as the web app's promoteAlert: a new incident named after the alert, on its host
+    async promote(alertId, actor, meta) {
+      const at = now(), by = actor.name;
+      const {id, level, severity} = await db.$transaction(async tx => {
+        const al = await tx.alert.findUnique({where: {id: alertId}});
+        if (!al) throw new CommandError('not_found', `Alert ${alertId} does not exist.`);
+        if (al.incidentId) throw new CommandError('conflict', `Alert ${alertId} is already part of ${al.incidentId}.`);
+        if (al.level < PROMOTE_MIN_LEVEL) throw new CommandError('bad_request', `Only alerts of level ${PROMOTE_MIN_LEVEL} or higher can be promoted.`);
+        // The incident type whose rule raised the alert, if there is one; otherwise the alert's own details
+        const type = await tx.incidentType.findFirst({where: {rule: al.rule}, orderBy: {name: 'asc'}});
+        const severity = severityForAlertLevel(al.level);
+        const newId = await nextIncidentId(tx);
+        const title = (al.description.charAt(0).toUpperCase() + al.description.slice(1)).slice(0, 160);
+        await tx.incident.create({data: {id: newId, title, severity, status: 'new', priority: PRIORITY[severity],
+          host: al.agent, ip: al.ip, tactic: al.tactic || type?.tactic || '',
+          description: type?.description || `Promoted from alert ${al.id}. No incident type matches rule ${al.rule}.`,
+          incidentType: type?.name ?? '', rule: al.rule, level: al.level, ruleGroups: type?.ruleGroups ?? '',
+          technique: type?.technique ?? '', techniqueName: type?.techniqueName ?? '', alertCount: 1,
+          // the incident is as real as the alert it came from
+          source: al.source, createdAt: at, updatedAt: at, users: [], systems: [al.agent], completedSteps: []}});
+        await tx.correlatedAlert.create({data: {incidentId: newId, alertId: al.id, t: al.t, rule: al.rule, level: al.level,
+          description: al.description, reason: `Promoted by ${by}`, agent: al.agent, ip: al.ip}});
+        await tx.timelineEntry.create({data: {incidentId: newId, t: at, text: `Promoted from alert ${al.id} (rule ${al.rule}, level ${al.level})`, by}});
+        // Only one promotion per alert, even when two people press at once
+        const n = await tx.alert.updateMany({where: {id: al.id, incidentId: null}, data: {incidentId: newId}});
+        if (n.count !== 1) throw new CommandError('conflict', `Alert ${alertId} was promoted by someone else a moment ago.`);
+        return {id: newId, level: al.level, severity};
+      });
+      await audit({actorId: actor.userId, actorName: actor.name, action: 'alert.promote', target: id, ...meta, details: {alert: alertId, level, severity}});
+      publish({type: 'incident.changed', id, version: 1});
+      publish({type: 'alert.changed', id: alertId, incident: id});
       return (await store.getIncident(id))!;
     },
   };

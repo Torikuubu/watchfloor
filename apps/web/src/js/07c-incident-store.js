@@ -87,6 +87,10 @@ function startLiveUpdates(){
   es.onmessage = ev => {
     let e; try { e = JSON.parse(ev.data); } catch(err){ return; }
     if (e && e.type === 'run.changed' && typeof e.id === 'string' && /^RUN-\d{1,8}$/.test(e.id)) { reloadServerRuns(); return; }
+    if (e && e.type === 'alert.changed' && Number.isInteger(e.id) && typeof e.incident === 'string' && /^INC-\d{1,8}$/.test(e.incident)){
+      const al = alerts.find(x => x.id === e.id); if (al) markAlertPromoted(al, e.incident);
+      return;
+    }
     if (!e || e.type !== 'incident.changed' || typeof e.id !== 'string' || !/^INC-\d{1,8}$/.test(e.id)) return;
     const i = incidents.find(x => x.id === e.id);
     if (i && (i.version || 0) >= e.version) return; // our own change, already applied
@@ -95,7 +99,7 @@ function startLiveUpdates(){
   return es;
 }
 // Not every change has a command yet; say so instead of changing only this page
-const notInApiMode = what => { toast(`${what} is not available with the API yet`, 'It arrives with automation and alert storage on the server.', 'var(--accent)'); return null; };
+const notInApiMode = what => { toast(`${what} is not available with the API yet`, 'It arrives in a later phase of the move to the server.', 'var(--accent)'); return null; };
 
 /* ---------- Adding incidents */
 // A new incident goes to the top of the list. Creating one does not make it the creator's work.
@@ -121,6 +125,16 @@ async function createIncident({tpl, severity, host, ip, assignee}){
   catch(e){ toast('Incident not created', 'The Watchfloor API could not be reached.', 'var(--crit)'); return null; }
   if (!r.ok){ await apiTrouble(r); return null; }
   return applyServerIncident(await r.json());
+}
+// Promotes an alert to a new incident on the server (ADR-0005). Resolves to the new incident, or null.
+async function promoteAlertOnServer(al){
+  let r;
+  try { r = await apiFetch(`/api/v1/alerts/${encodeURIComponent(al.id)}/promote`, {method:'POST', body:'{}'}); }
+  catch(e){ toast('Alert not promoted', 'The Watchfloor API could not be reached.', 'var(--crit)'); return null; }
+  if (!r.ok){ await apiTrouble(r); return null; }
+  const inc = applyServerIncident(await r.json());
+  if (inc) markAlertPromoted(al, inc.id);
+  return inc;
 }
 
 /* ---------- Activity */

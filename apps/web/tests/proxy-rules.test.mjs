@@ -11,6 +11,7 @@ const WRITES = [
   '/api/v1/incidents/INC-4131/commands',        // incident commands (07c apiCommand)
   '/api/v1/incidents/INC-4131/runs',            // request an automation run (21b requestRun)
   '/api/v1/runs/RUN-1020/decision',             // approve or reject (21b approveRun)
+  '/api/v1/alerts/990002/promote',              // promote an alert (07c promoteAlertOnServer)
   '/api/v1/users/cmabc123def',                  // account changes (24b accessChange)
   '/api/v1/roles/l1',                           // role permissions (24b accessChange)
 ];
@@ -22,7 +23,7 @@ test('every write the web app makes is forwarded', () => {
 test('reads are forwarded; other writes and methods are not', () => {
   assert.ok(forwards('GET', '/api/v1/runs?state=pending'));
   for (const url of ['/api/v1/runs', '/api/v1/runs/RUN-1/decision/extra', '/api/v1/incidents/INC-1/delete', '/api/v1/users', '/api/v1/admin',
-    '/api/v1/incidents/x/commands', '/api/v1/runs/1020/decision']) assert.ok(!forwards('POST', url), url);
+    '/api/v1/incidents/x/commands', '/api/v1/runs/1020/decision', '/api/v1/alerts/abc/promote', '/api/v1/alerts/1/promote/x']) assert.ok(!forwards('POST', url), url);
   for (const method of ['PUT', 'PATCH', 'DELETE']) assert.ok(!forwards(method, '/api/v1/incidents/INC-1/commands'), method);
 });
 

@@ -86,8 +86,12 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   call leaves the server, and the log says so. The demo's simulated second approver runs
   only in the browser build, never in API mode. Runs interrupted by a restart are marked
   failed with the reason.
+- **Alert promotion** ([ADR-0005](adr/0005-alert-promotion-on-the-server.md)): needs
+  `incidents.create`, same origin only. Only level 7 and up; one incident per alert,
+  even when two people press at once (tested). Audited with the alert ID, level and
+  severity, never the alert text (tested).
 - **Live updates** (`GET /api/v1/events`, server-sent events) need `incidents.view`
-  and carry only incident IDs and versions. The session is re-checked every 30 seconds
+  and carry only IDs, versions and states, never content. The session is re-checked every 30 seconds
   without counting as activity, so an open tab does not keep a session alive.
   The event bus is in-process: one API instance until phase 6.
 - **Validation and logs**: the dev server forwards reads, sign-out and incident

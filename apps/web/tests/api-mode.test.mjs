@@ -126,6 +126,41 @@ test('reviewing a link sends one command for both incidents', async () => {
   assert.deepEqual(plain(sent.map(s => s.body.command)), [{type:'reviewLink', other:b.id, status:'confirmed', reason:'Same attacker IP'}]);
 });
 
+test('promoting an alert asks the server, then shows its incident and marks the alert', async () => {
+  const made = serverCopy({id:'INC-90003', title:'PAM: session opened', severity:'low', status:'new', version:1});
+  const {wf, sent, toasts} = withServer(() => reply(201, made));
+  const al = wf('alerts').find(a => a.id === 990002);
+  const inc = await wf('promoteAlert')(al);
+  assert.deepEqual(plain(sent), [{url:'/api/v1/alerts/990002/promote', method:'POST', body:{}}]);
+  assert.equal(inc.id, 'INC-90003');
+  assert.equal(wf('incidents')[0].id, 'INC-90003');
+  assert.equal(al.promoted, 'INC-90003');
+  assert.match(toasts[0], /INC-90003 created/);
+});
+
+test('a refused promotion explains why and leaves the alert as it was', async () => {
+  const {wf, toasts} = withServer(() => reply(409, {error:{code:'conflict', message:'Alert 990002 is already part of INC-90009.'}}));
+  const al = wf('alerts').find(a => a.id === 990002);
+  const before = wf('incidents').length;
+  assert.equal(await wf('promoteAlert')(al), null);
+  assert.equal(al.promoted, false);
+  assert.equal(wf('incidents').length, before);
+  assert.match(toasts[0], /already part of INC-90009/);
+});
+
+test('someone else\'s promotion marks the alert live; malformed events are ignored', () => {
+  const {wf} = withServer(() => reply(200, {}));
+  let es = null;
+  wf('globalThis').EventSource = class { constructor(){ es = this; } close(){} };
+  wf('startLiveUpdates')();
+  const al = wf('alerts').find(a => a.id === 990002);
+  es.onmessage({data:JSON.stringify({type:'alert.changed', id:990002, incident:'<img src=x>'})});
+  es.onmessage({data:JSON.stringify({type:'alert.changed', id:'990002', incident:'INC-90004'})});
+  assert.equal(al.promoted, false);
+  es.onmessage({data:JSON.stringify({type:'alert.changed', id:990002, incident:'INC-90004'})});
+  assert.equal(al.promoted, 'INC-90004');
+});
+
 test('changes without a server command yet are refused, not made only in this page', () => {
   const {wf, sent, toasts} = withServer(() => reply(200, {}));
   const before = wf('incidents').length;

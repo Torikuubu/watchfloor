@@ -5,7 +5,7 @@
 import Fastify, {type FastifyInstance, type FastifyReply, type FastifyRequest} from 'fastify';
 import cookie from '@fastify/cookie';
 import {z} from 'zod';
-import {AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
+import {AlertId, AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
   IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, RUN_STATES, AutomationRun, RunDecision, RunId, RunList, RunRequest,
   SignOutResult, UserChange, UserList, UserRecord, Workspace, type Permission} from '@watchfloor/contracts';
 import {CommandError, type Commands} from './commands.ts';
@@ -161,7 +161,7 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
   if (commands) {
     const commandError = (reply: FastifyReply, e: unknown) => {
       if (!(e instanceof CommandError)) throw e;
-      if (e.code === 'conflict') return reply.code(409).send(ConflictBody.parse({error: {code: 'conflict', message: e.message}, current: e.current}));
+      if (e.code === 'conflict' && e.current) return reply.code(409).send(ConflictBody.parse({error: {code: 'conflict', message: e.message}, current: e.current}));
       return fail(reply, e.code, e.message);
     };
 
@@ -176,6 +176,13 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
     app.post('/api/v1/incidents', {preHandler: [sameOrigin, can('incidents.create')]}, async (req, reply) => {
       const body = parse(CreateIncident, req.body, reply); if (!body) return reply;
       try { return reply.code(201).send(IncidentDetail.parse(await commands.create(body, req.principal!, meta(req)))); } catch (e) { return commandError(reply, e); }
+    });
+
+    // Promote an alert to a new incident (ADR-0005). No body.
+    app.post<{Params: {id: string}}>('/api/v1/alerts/:id/promote', {preHandler: [sameOrigin, can('incidents.create')]}, async (req, reply) => {
+      if (!/^\d{1,10}$/.test(req.params.id)) return fail(reply, 'bad_request', 'An alert ID is a number.');
+      const id = parse(AlertId, req.params.id, reply); if (id === undefined) return reply;
+      try { return reply.code(201).send(IncidentDetail.parse(await commands.promote(id, req.principal!, meta(req)))); } catch (e) { return commandError(reply, e); }
     });
   }
 
