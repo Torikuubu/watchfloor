@@ -66,9 +66,10 @@ function cleanHandovers(v){
     if (!Number.isFinite(h.t)) return null;
     const c = isObj(h.counts) ? h.counts : {}, counts = {};
     for (const k of ['opened', 'closed', 'open', 'breached', 'help', 'down']) counts[k] = clampInt(c[k], 0, 100000, 0);
-    return {t:h.t, by:cleanText(h.by, 60), shift:cleanText(h.shift, 40), window:cleanText(h.window, 20), to:cleanText(h.to, 40), counts,
-      incidents:cleanList(h.incidents, 200, x => ({id:cleanText(x.id, 20), title:cleanText(x.title, 160), priority:oneOf(x.priority, PRIORITIES, 'P3'), owner:cleanText(x.owner, 60), status:cleanText(x.status, 30), note:cleanText(x.note, 1000, true)})) || [],
-      observations:cleanText(h.observations || h.notes, 4000, true), pending:cleanText(h.pending, 4000, true), nextSteps:cleanText(h.nextSteps, 4000, true)};
+    // id: the server's number for a handover it stores (API mode)
+    return {...(Number.isInteger(h.id) && h.id > 0 ? {id:h.id} : {}), t:h.t, by:cleanText(h.by, 60), shift:cleanText(h.shift, 40), window:cleanText(h.window, 20), to:cleanText(h.to, 40), counts,
+      incidents:cleanList(h.incidents, 500, x => ({id:cleanText(x.id, 20), title:cleanText(x.title, 160), priority:oneOf(x.priority, PRIORITIES, 'P3'), owner:cleanText(x.owner, 60), status:cleanText(x.status, 30), note:cleanText(x.note, 1000, true)})) || [],
+      observations:cleanText(h.observations || h.notes, 4000, true), pending:cleanText(h.pending, 20000, true), nextSteps:cleanText(h.nextSteps, 4000, true)};
   });
 }
 function cleanHandoverDraft(v){

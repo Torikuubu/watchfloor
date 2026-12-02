@@ -5,6 +5,7 @@ import type {Alert as AlertOut, AlertListQuery, IncidentDetail, IncidentListQuer
 import {OPEN_STATUSES, WORKSPACE_LIMITS} from '@watchfloor/contracts';
 import {BadCursor, decodeCursor, encodeCursor, type DataStore} from './data.ts';
 import {RUN_LIST_INCLUDE, runOut} from './runs.ts';
+import {HANDOVER_INCLUDE, handoverOut} from './handovers.ts';
 
 const iso = (d: Date) => d.toISOString();
 const CLOSED_STATUSES = ['resolved', 'false_positive'] as const;
@@ -83,7 +84,7 @@ export class PrismaStore implements DataStore {
   // viewerId marks the runs this person asked for (they cannot approve those)
   async workspace(viewerId: string | null = null, now = new Date()): Promise<Workspace> {
     const since = new Date(now.getTime() - WORKSPACE_LIMITS.closedDays * 24 * 3600 * 1000);
-    const [incidents, alerts, sources, recentRuns, pendingRuns] = await Promise.all([
+    const [incidents, alerts, sources, recentRuns, pendingRuns, handovers] = await Promise.all([
       this.db.incident.findMany({
         where: {OR: [{status: {in: [...OPEN_STATUSES]}}, {resolvedAt: {gte: since}}, {AND: [{resolvedAt: null}, {updatedAt: {gte: since}}]}]},
         orderBy: [{updatedAt: 'desc'}, {id: 'desc'}], take: WORKSPACE_LIMITS.incidents, include: DETAIL,
@@ -93,9 +94,10 @@ export class PrismaStore implements DataStore {
       this.db.automationRun.findMany({include: RUN_LIST_INCLUDE, orderBy: [{requestedAt: 'desc'}, {id: 'desc'}], take: WORKSPACE_LIMITS.runs}),
       // every run still waiting for approval, however old, so the queue is complete
       this.db.automationRun.findMany({where: {state: 'pending'}, include: RUN_LIST_INCLUDE, take: 200}),
+      this.db.handover.findMany({include: HANDOVER_INCLUDE, orderBy: [{t: 'desc'}, {id: 'desc'}], take: WORKSPACE_LIMITS.handovers}),
     ]);
     const runs = [...new Map([...recentRuns, ...pendingRuns].map(r => [r.id, r])).values()].map(r => runOut(r, viewerId));
-    return {generatedAt: iso(now), incidents: incidents.map(detail), alerts: alerts.map(alertOut), runs, sources};
+    return {generatedAt: iso(now), incidents: incidents.map(detail), alerts: alerts.map(alertOut), runs, handovers: handovers.map(handoverOut), sources};
   }
 
   async listAlerts(q: AlertListQuery) {

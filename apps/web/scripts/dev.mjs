@@ -36,7 +36,10 @@ function proxyApi(req, res){
   const up = http.request({host:'127.0.0.1', port:API_PORT, path:req.url, method:req.method, headers}, r => {
     res.writeHead(r.statusCode || 502, r.headers); r.pipe(res);
   });
-  up.on('error', () => { res.writeHead(502, {'Content-Type':'application/json'}); res.end('{"error":{"code":"internal","message":"The API is not running on 127.0.0.1:' + API_PORT + '."}}'); });
+  up.on('error', () => {
+    // A stream already under way (live updates) when the API stops: just end it; the page reconnects
+    if (res.headersSent){ res.destroy(); return; }
+    res.writeHead(502, {'Content-Type':'application/json'}); res.end('{"error":{"code":"internal","message":"The API is not running on 127.0.0.1:' + API_PORT + '."}}'); });
   req.pipe(up);
 }
 

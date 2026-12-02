@@ -36,7 +36,7 @@ and do not deploy it where people could mistake it for an access-controlled tool
 | Analyst terminal | A fixed command registry over sample data: no shell, no `eval`, no network. Each command declares the permission it needs and the interpreter checks it before running; commands that change data need `--yes`, response actions go through the two-person automation approval, and operating-system or response words are refused with guidance. Output is written with `textContent`. Every command (and every denied attempt) goes to the audit log, with anything that looks like a password, token or key masked. | `src/js/32-terminal.js`, `32b-terminal-ui.js` |
 | Code execution | No `eval`, `new Function` or string timers in the app code. (The test harness uses `eval` only to read app internals in Node.) | — |
 
-## 2a. The API today (phases 2 to 4: sign-in, permissions, incident writes, automation runs)
+## 2a. The API today (phases 2 to 4: sign-in, permissions, incident writes, automation runs, alert promotion, handovers)
 
 Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
 
@@ -90,6 +90,12 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   `incidents.create`, same origin only. Only level 7 and up; one incident per alert,
   even when two people press at once (tested). Audited with the alert ID, level and
   severity, never the alert text (tested).
+- **Shift handovers** ([ADR-0006](adr/0006-shift-handovers-on-the-server.md)): signing needs
+  `handover.write`, same origin only. The server records the incident facts itself; the
+  signer's text is cleaned and length-limited, and the shift must have started in the past
+  and at most 24 hours ago (tested). A signed handover cannot be edited or deleted through
+  the API. Audited with counts only, never the text (tested). Drafts stay in the browser
+  that is writing them.
 - **Live updates** (`GET /api/v1/events`, server-sent events) need `incidents.view`
   and carry only IDs, versions and states, never content. The session is re-checked every 30 seconds
   without counting as activity, so an open tab does not keep a session alive.

@@ -15,7 +15,7 @@ const store: DataStore = {
   getIncident: async () => null,
   listAlerts: async () => ({items: [], nextCursor: null}),
   dataSources: async () => [],
-  workspace: async () => ({generatedAt: T, incidents: [], alerts: [], runs: [], sources: []}),
+  workspace: async () => ({generatedAt: T, incidents: [], alerts: [], runs: [], handovers: [], sources: []}),
 };
 const build = (auth = fakeAuth()) => buildApp({store, auth, version: 't', appOrigin: ORIGIN, logLevel: 'silent'});
 const as = (cookie?: string) => (cookie ? {cookies: {[SESSION_COOKIE]: cookie}} : {});

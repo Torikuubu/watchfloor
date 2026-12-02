@@ -7,8 +7,22 @@
      4 important observations
      5 recommended next steps
    The draft stays in this browser until the handover is signed off.
+   In API mode signed handovers are kept by the server (ADR-0006): it works out the
+   incident facts itself and every open page sees a new handover.
    ========================================================= */
-let handovers = cleanHandovers(store.get('handovers', null));
+const HO_ON_SERVER = API_MODE && !BOOT.error;
+const handoversFromServer = list => cleanHandovers((list || []).map(h => handoverFromServer(h, s => STATUS[s] || s))) || [];
+let handovers = HO_ON_SERVER ? handoversFromServer(BOOT.workspace && BOOT.workspace.handovers) : cleanHandovers(store.get('handovers', null));
+// After someone signs a handover: fetch the list again and show it
+async function reloadServerHandovers(){
+  if (!HO_ON_SERVER) return;
+  try {
+    const r = await fetch('/api/v1/handovers', {credentials:'same-origin', headers:{accept:'application/json'}});
+    if (!r.ok) return;
+    handovers = handoversFromServer((await r.json()).items);
+    if (current === 'handover' && !$('#view-handover').contains(document.activeElement)) renderHandover();
+  } catch(e){}
+}
 const HO_EMPTY = {incNotes:{}, observations:'', pending:'', nextSteps:''};
 let hoDraft = (() => {
   const d = cleanHandoverDraft(store.get('handoverDraft2', null));
@@ -98,16 +112,40 @@ function renderHandover(){
       return;
     }
     hoSignArm = 0;
+    if (HO_ON_SERVER) return signOnServer(d);
     const h = {t:now(), by:meName(), shift:prefs.shiftName, window:shiftWindow('B'), to:cleanText(handoverTo, 40) || 'Next shift',
       counts:{opened:d.opened.length, closed:d.closed.length, open:d.open.length, breached:d.breached.length, help:d.help.length, down:d.down.length},
       incidents:d.open.sort((p, q) => sevSortKey(p) - sevSortKey(q)).map(i => ({id:i.id, title:i.title, priority:i.priority, owner:i.assignee ? analystById[i.assignee].name : 'Unassigned', status:STATUS[i.status], note:(hoDraft.incNotes[i.id] || '').trim()})),
       observations:hoDraft.observations.trim(), pending:[...d.pendingActions.map(({i, x}) => `${i.id}: ${x.text}`), hoDraft.pending.trim()].filter(Boolean).join('\n'), nextSteps:hoDraft.nextSteps.trim()};
     handovers.unshift(h); store.set('handovers', handovers.slice(0, 20));
-    hoDraft = clone(HO_EMPTY); saveHoDraft();
-    chatNotify('handover', `${h.shift} handover signed by ${h.by}`, `${h.counts.open} open (${h.counts.breached} past SLA), ${h.counts.closed} closed this shift.${h.nextSteps ? ' Next: ' + h.nextSteps.slice(0, 140) : ''}`);
-    toast('Handover signed', `${h.shift} → ${h.to}`, 'var(--st-available)');
-    renderHandover();
+    handoverSigned(h);
   });
+}
+function handoverSigned(h){
+  hoDraft = clone(HO_EMPTY); saveHoDraft();
+  chatNotify('handover', `${h.shift} handover signed by ${h.by}`, `${h.counts.open} open (${h.counts.breached} past SLA), ${h.counts.closed} closed this shift.${h.nextSteps ? ' Next: ' + h.nextSteps.slice(0, 140) : ''}`);
+  toast('Handover signed', `${h.shift} → ${h.to}`, 'var(--st-available)');
+  renderHandover();
+}
+// API mode: the server records the incident facts itself; this page sends the notes and what only it knows
+let hoSending = false;
+async function signOnServer(d){
+  if (hoSending) return;
+  hoSending = true;
+  const notes = {};
+  d.open.forEach(i => { const n = (hoDraft.incNotes[i.id] || '').trim(); if (n) notes[i.id] = n; });
+  const body = {shift:cleanText(prefs.shiftName, 40) || 'Shift', window:cleanText(shiftWindow('B'), 20), to:cleanText(handoverTo, 40) || 'Next shift',
+    shiftStart:new Date(d.start).toISOString(), notes, observations:hoDraft.observations.trim(), pending:hoDraft.pending.trim(), nextSteps:hoDraft.nextSteps.trim(),
+    breached:d.breached.length, agentsDown:d.down.length};
+  let r;
+  try { r = await fetch('/api/v1/handovers', {method:'POST', credentials:'same-origin', headers:{accept:'application/json', 'content-type':'application/json'}, body:JSON.stringify(body)}); }
+  catch(e){ hoSending = false; toast('Handover not signed', 'The Watchfloor API could not be reached. Your draft is kept.', 'var(--crit)'); return; }
+  hoSending = false;
+  if (!r.ok){ await apiTrouble(r); return; }
+  const [h] = handoversFromServer([await r.json()]);
+  if (!h) return;
+  handovers = [h, ...handovers.filter(x => x.id !== h.id)].slice(0, 20);
+  handoverSigned(h);
 }
 function handoverText(d){
   const L = [];

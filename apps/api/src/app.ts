@@ -7,10 +7,11 @@ import cookie from '@fastify/cookie';
 import {z} from 'zod';
 import {AlertId, AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
   IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, RUN_STATES, AutomationRun, RunDecision, RunId, RunList, RunRequest,
-  SignOutResult, UserChange, UserList, UserRecord, Workspace, type Permission} from '@watchfloor/contracts';
+  SignOutResult, UserChange, UserList, UserRecord, Workspace, Handover, HandoverList, SignHandover, type Permission} from '@watchfloor/contracts';
 import {CommandError, type Commands} from './commands.ts';
 import {AdminError, type Admin} from './users.ts';
 import {RunError, type Runs} from './runs.ts';
+import {HandoverError, type Handovers} from './handovers.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
 import {safeReturnTo, type Auth, type Principal, type RequestMeta} from './auth.ts';
@@ -39,12 +40,13 @@ export interface AppOptions {
   events?: EventBus;      // live updates
   admin?: Admin;          // users and roles
   runs?: Runs;            // automation runs and approvals (ADR-0004)
+  handovers?: Handovers;  // shift handovers (ADR-0006)
   logLevel?: string;
 }
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
     bodyLimit: 64 * 1024,
@@ -234,6 +236,17 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
       const id = parse(RunId, req.params.id, reply); if (!id) return reply;
       const body = parse(RunDecision, req.body, reply); if (!body) return reply;
       try { return AutomationRun.parse(await runs.decide(id, body.approve, req.principal!, meta(req))); } catch (e) { return runError(reply, e); }
+    });
+  }
+
+  /* ---------- Shift handovers (ADR-0006). Signing is same-origin only; signed handovers never change. */
+  if (handovers) {
+    app.get('/api/v1/handovers', {preHandler: can('incidents.view')}, async () => HandoverList.parse({items: await handovers.list()}));
+
+    app.post('/api/v1/handovers', {preHandler: [sameOrigin, can('handover.write')]}, async (req, reply) => {
+      const body = parse(SignHandover, req.body, reply); if (!body) return reply;
+      try { return reply.code(201).send(Handover.parse(await handovers.sign(body, req.principal!, meta(req)))); }
+      catch (e) { if (e instanceof HandoverError) return fail(reply, e.code, e.message); throw e; }
     });
   }
 

@@ -15,3 +15,4 @@ change a decision, write a new record that supersedes it.
 | [0003](0003-incident-commands-locking-live-updates.md) | Incident commands, optimistic locking and live updates (server-sent events) | Accepted |
 | [0004](0004-automation-runs-and-approvals-on-the-server.md) | Automation runs and two-person approval on the server | Accepted |
 | [0005](0005-alert-promotion-on-the-server.md) | Alert promotion on the server | Accepted |
+| [0006](0006-shift-handovers-on-the-server.md) | Shift handovers on the server | Accepted |

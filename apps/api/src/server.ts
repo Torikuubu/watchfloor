@@ -9,6 +9,7 @@ import {eventBus} from './events.ts';
 import {PrismaStore} from './db.ts';
 import {admin} from './users.ts';
 import {automationRuns} from './runs.ts';
+import {shiftHandovers} from './handovers.ts';
 
 const config = loadConfig();
 const db = new PrismaClient();
@@ -24,7 +25,7 @@ const runs = automationRuns(db, audit, e => events.publish(e));
 // Runs that were "running" when the API last stopped cannot finish: record that honestly
 const interrupted = await runs.recoverInterrupted();
 if (interrupted) console.warn(`${interrupted} simulated automation run(s) were interrupted by the last shutdown and are marked failed.`);
-const app = buildApp({store, auth, commands, events, admin: admin(db, audit), runs, version: '0.5.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
+const app = buildApp({store, auth, commands, events, admin: admin(db, audit), runs, handovers: shiftHandovers(db, audit, e => events.publish(e)), version: '0.6.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
 
 const stop = async () => { await app.close(); await runs.idle(); await db.$disconnect(); process.exit(0); };
 process.on('SIGINT', stop);

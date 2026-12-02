@@ -375,3 +375,43 @@ model RunLogEntry {
 
   @@index([runId, t])
 }
+
+/* ---------- Shift handovers (ADR-0006). A signed handover is a record: it is never changed.
+   The incident rows are a copy of how things stood at signing, not links that follow later changes. */
+model Handover {
+  id           Int                @id @default(autoincrement())
+  t            DateTime
+  by           String
+  byId         String?            // the account that signed it
+  shift        String
+  window       String             @default("")
+  to           String
+  shiftStart   DateTime
+  opened       Int
+  closed       Int
+  open         Int
+  breached     Int                // as the signer's screen showed it (SLA targets are a preference)
+  help         Int
+  down         Int                // agents not reporting, as the signer's screen showed it
+  observations String             @default("")
+  pending      String             @default("")
+  nextSteps    String             @default("")
+  incidents    HandoverIncident[]
+
+  @@index([t])
+}
+
+model HandoverIncident {
+  id         Int      @id @default(autoincrement())
+  handoverId Int
+  handover   Handover @relation(fields: [handoverId], references: [id], onDelete: Cascade)
+  position   Int
+  incidentId String
+  title      String
+  priority   Priority
+  owner      String?
+  status     IncidentStatus
+  note       String   @default("")
+
+  @@index([handoverId, position])
+}

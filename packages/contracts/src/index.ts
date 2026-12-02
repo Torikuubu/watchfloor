@@ -329,24 +329,68 @@ export const RunRequest = z.object({action: SafeId}).strict();
 // POST /api/v1/runs/:id/decision (automation.approve; not the person who asked)
 export const RunDecision = z.object({approve: z.boolean()}).strict();
 
+/* ---------- Shift handovers (ADR-0006). A signed handover is a record that does not change.
+   The server works out the incident facts (what is open, opened and closed since the shift
+   started, who owns what); the person signing adds the notes and two counts only their
+   screen knows (incidents past their SLA targets, agents not reporting). */
+export const HandoverCounts = z.object({opened: z.number().int().nonnegative(), closed: z.number().int().nonnegative(), open: z.number().int().nonnegative(),
+  breached: z.number().int().nonnegative(), help: z.number().int().nonnegative(), down: z.number().int().nonnegative()});
+export const HandoverIncident = z.object({id: IncidentId, title: z.string(), priority: Priority, owner: z.string().nullable(), status: Status, note: z.string()});
+export const Handover = z.object({
+  id: z.number().int().positive(),
+  t: Timestamp,
+  by: z.string(),
+  shift: z.string(),
+  window: z.string(),
+  to: z.string(),
+  shiftStart: Timestamp,
+  counts: HandoverCounts,
+  incidents: z.array(HandoverIncident),
+  observations: z.string(),
+  pending: z.string(),
+  nextSteps: z.string(),
+});
+export type Handover = z.infer<typeof Handover>;
+export const HandoverList = z.object({items: z.array(Handover)});
+// POST /api/v1/handovers (handover.write)
+const HandoverText = SafeText(4000, {multiline: true, optional: true});
+export const SignHandover = z.object({
+  shift: SafeText(40),
+  window: SafeText(20, {optional: true}),
+  to: SafeText(40),
+  // when the shift being handed over started; at most 24 hours ago
+  shiftStart: Timestamp,
+  // a note per open incident, by incident ID
+  notes: z.record(IncidentId, SafeText(1000, {multiline: true, optional: true})).refine(r => Object.keys(r).length <= 500, 'too many notes'),
+  observations: HandoverText,
+  pending: HandoverText,
+  nextSteps: HandoverText,
+  breached: z.number().int().min(0).max(100000),
+  agentsDown: z.number().int().min(0).max(100000),
+}).strict();
+export type SignHandover = z.infer<typeof SignHandover>;
+
 // GET /api/v1/events (server-sent events). Events carry IDs and states only, no content.
 export const ServerEvent = z.discriminatedUnion('type', [
   z.object({type: z.literal('incident.changed'), id: IncidentId, version: z.number().int().positive()}),
   z.object({type: z.literal('run.changed'), id: RunId, state: z.enum(RUN_STATES)}),
   z.object({type: z.literal('alert.changed'), id: z.number().int().nonnegative(), incident: IncidentId}),
+  z.object({type: z.literal('handover.signed'), id: z.number().int().positive()}),
   z.object({type: z.literal('hello'), at: Timestamp}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
 
 /* ---------- Workspace: everything the web app needs to start, in one bounded response.
    Open incidents plus incidents closed in the last 14 days, and the newest alerts. */
-export const WORKSPACE_LIMITS = {closedDays: 14, incidents: 2000, alerts: 400, runs: 300} as const;
+export const WORKSPACE_LIMITS = {closedDays: 14, incidents: 2000, alerts: 400, runs: 300, handovers: 20} as const;
 export const Workspace = z.object({
   generatedAt: Timestamp,
   incidents: z.array(IncidentDetail).max(WORKSPACE_LIMITS.incidents),
   alerts: z.array(Alert).max(WORKSPACE_LIMITS.alerts),
   // the newest automation runs, every pending one included (ADR-0004)
   runs: z.array(AutomationRun).max(WORKSPACE_LIMITS.runs + 200),
+  // the newest signed handovers (ADR-0006)
+  handovers: z.array(Handover).max(WORKSPACE_LIMITS.handovers),
   sources: z.array(DataSource),
 });
 export type Workspace = z.infer<typeof Workspace>;

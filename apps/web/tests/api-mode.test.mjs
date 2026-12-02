@@ -35,6 +35,10 @@ function workspace(){
       {id:'RUN-2002', incident:'INC-90001', action:'INC-90001-a0', kind:'disable', text:'Disable svc-x', state:'pending', requestedBy:'Ada Admin', requestedAt:iso(now - 120e3),
         requestedByMe:false, approvedBy:null, decidedAt:null, finishedAt:null, log:[]},
     ],
+    handovers:[{id:7, t:iso(now - 7200e3), by:'Ama Owusu', shift:'Shift A', window:'06:00–14:00', to:'Shift B', shiftStart:iso(now - 9 * 3600e3),
+      counts:{opened:3, closed:2, open:1, breached:0, help:0, down:1},
+      incidents:[{id:'INC-90001', title:'SSH brute force followed by successful login', priority:'P2', owner:null, status:'in_progress', note:'Watch the VPN'}],
+      observations:'Quiet', pending:'INC-90001: Block 203.0.113.9', nextSteps:'Check backups'}],
     sources:[{name:'Sample data', kind:'sample', connected:true, description:'Generated demo data'}],
   };
 }
@@ -159,6 +163,58 @@ test('someone else\'s promotion marks the alert live; malformed events are ignor
   assert.equal(al.promoted, false);
   es.onmessage({data:JSON.stringify({type:'alert.changed', id:990002, incident:'INC-90004'})});
   assert.equal(al.promoted, 'INC-90004');
+});
+
+test('in API mode the handovers are the server\'s, not the sample ones', () => {
+  const wf = load({boot:{mode:'api', workspace:workspace()}});
+  const list = plain(wf('handovers'));
+  assert.equal(list.length, 1);
+  assert.deepEqual(list[0].incidents[0], {id:'INC-90001', title:'SSH brute force followed by successful login', priority:'P2', owner:'Unassigned', status:'In progress', note:'Watch the VPN'});
+  assert.equal(list[0].id, 7);
+  assert.equal(wf.storage.has('watchfloor:handovers'), false);
+});
+
+test('signing a handover sends the notes and what only this page knows; the server\'s record is shown', async () => {
+  const signed = {...workspace().handovers[0], id:8, t:iso(now), by:'Ada Admin', shift:'Shift B', to:'Shift C', observations:'From the server'};
+  const {wf, sent, toasts} = withServer(() => reply(201, signed));
+  wf('renderHandover = () => {}');
+  wf("hoDraft.incNotes['INC-90001'] = '  Waiting on the firewall team  '; hoDraft.incNotes['INC-90002'] = 'closed one'; hoDraft.observations = ' Quiet shift ';");
+  await wf('signOnServer')(wf('handoverData')());
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].url, '/api/v1/handovers');
+  const b = sent[0].body;
+  assert.deepEqual(b.notes, {'INC-90001':'Waiting on the firewall team'}, 'only open incidents, trimmed');
+  assert.equal(b.observations, 'Quiet shift');
+  assert.equal(typeof b.breached, 'number'); assert.equal(typeof b.agentsDown, 'number');
+  assert.ok(Date.parse(b.shiftStart) <= Date.now());
+  assert.deepEqual(plain(wf('handovers').map(h => h.id)), [8, 7]);
+  assert.equal(wf('hoDraft').observations, '', 'the draft is cleared once the server has it');
+  assert.equal(wf.storage.has('watchfloor:handovers'), false);
+  assert.match(toasts.at(-1), /Handover signed/);
+});
+
+test('a refused handover keeps the draft and says why', async () => {
+  const {wf, toasts} = withServer(() => reply(403, {error:{code:'forbidden', message:'Your role does not include "handover.write".'}}));
+  wf('renderHandover = () => {}');
+  wf("hoDraft.observations = 'Keep me';");
+  await wf('signOnServer')(wf('handoverData')());
+  assert.equal(wf('hoDraft').observations, 'Keep me');
+  assert.equal(wf('handovers').length, 1);
+  assert.match(toasts[0], /handover\.write/);
+});
+
+test('someone else\'s handover is fetched when the server announces it', async () => {
+  const other = {...workspace().handovers[0], id:9, by:'Kofi Mensah'};
+  const {wf, sent} = withServer(() => reply(200, {items:[other, workspace().handovers[0]]}));
+  let es = null;
+  wf('globalThis').EventSource = class { constructor(){ es = this; } close(){} };
+  wf('startLiveUpdates')();
+  es.onmessage({data:JSON.stringify({type:'handover.signed', id:7})}); // already shown: nothing fetched
+  assert.equal(sent.length, 0);
+  es.onmessage({data:JSON.stringify({type:'handover.signed', id:9})});
+  await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(plain(sent.map(s => s.url)), ['/api/v1/handovers']);
+  assert.deepEqual(plain(wf('handovers').map(h => h.by)), ['Kofi Mensah', 'Ama Owusu']);
 });
 
 test('changes without a server command yet are refused, not made only in this page', () => {

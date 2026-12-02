@@ -18,6 +18,13 @@ export function runFromServer(r){
     approvedBy:r.approvedBy || undefined, finishedAt:ms(r.finishedAt) || undefined, log:(r.log || []).map(l => ({t:ms(l.t), text:l.text})), mine:r.requestedByMe === true};
 }
 
+// One signed handover from the API (Handover) in the app's shape. statusLabel turns "in_progress" into "In progress".
+export function handoverFromServer(h, statusLabel = s => s){
+  return {id:h.id, t:ms(h.t), by:h.by, shift:h.shift, window:h.window, to:h.to, counts:{...h.counts},
+    incidents:(h.incidents || []).map(x => ({id:x.id, title:x.title, priority:x.priority, owner:x.owner || 'Unassigned', status:statusLabel(x.status), note:x.note})),
+    observations:h.observations, pending:h.pending, nextSteps:h.nextSteps};
+}
+
 export function worldFromWorkspace(ws, {schemaVersion, analystId, typeIndex}){
   const incidents = (ws.incidents || []).map(i => ({
     id:i.id, version:i.version, tpl:typeIndex(i.incidentType), title:i.title, severity:i.severity, status:i.status, priority:i.priority,

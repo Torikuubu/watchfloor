@@ -12,6 +12,7 @@ const WRITES = [
   '/api/v1/incidents/INC-4131/runs',            // request an automation run (21b requestRun)
   '/api/v1/runs/RUN-1020/decision',             // approve or reject (21b approveRun)
   '/api/v1/alerts/990002/promote',              // promote an alert (07c promoteAlertOnServer)
+  '/api/v1/handovers',                          // sign a handover (19 signOnServer)
   '/api/v1/users/cmabc123def',                  // account changes (24b accessChange)
   '/api/v1/roles/l1',                           // role permissions (24b accessChange)
 ];

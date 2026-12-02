@@ -87,6 +87,7 @@ function startLiveUpdates(){
   es.onmessage = ev => {
     let e; try { e = JSON.parse(ev.data); } catch(err){ return; }
     if (e && e.type === 'run.changed' && typeof e.id === 'string' && /^RUN-\d{1,8}$/.test(e.id)) { reloadServerRuns(); return; }
+    if (e && e.type === 'handover.signed' && Number.isInteger(e.id)){ if (!handovers.some(h => h.id === e.id)) reloadServerHandovers(); return; }
     if (e && e.type === 'alert.changed' && Number.isInteger(e.id) && typeof e.incident === 'string' && /^INC-\d{1,8}$/.test(e.incident)){
       const al = alerts.find(x => x.id === e.id); if (al) markAlertPromoted(al, e.incident);
       return;
