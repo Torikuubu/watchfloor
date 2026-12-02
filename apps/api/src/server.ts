@@ -1,7 +1,7 @@
 /* Starts the API: pnpm --filter @watchfloor/api dev (reads apps/api/.env). */
 import {PrismaClient} from '@prisma/client';
 import {buildApp} from './app.ts';
-import {auditLog} from './audit.ts';
+import {auditLog, stdoutShip} from './audit.ts';
 import {databaseAuth, ensureRoles, oidcProvider} from './auth.ts';
 import {chatDelivery} from './chat.ts';
 import {incidentCommands} from './commands.ts';
@@ -26,7 +26,8 @@ const provider = await oidcProvider(config).catch(e => {
   console.error(`Could not reach the identity provider at ${config.OIDC_ISSUER}. Is it running? (${e.message})`);
   process.exit(1);
 });
-const audit = auditLog(db), store = new PrismaStore(db), events = eventBus();
+// Every audit event is also written to the output as a JSON line, which the platform keeps apart from the database (ADR-0008)
+const audit = auditLog(db, stdoutShip), store = new PrismaStore(db), events = eventBus();
 const publish = events.publish.bind(events);
 const auth = databaseAuth(db, provider, audit, config);
 

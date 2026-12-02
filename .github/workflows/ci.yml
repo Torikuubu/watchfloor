@@ -78,3 +78,18 @@ jobs:
                -e OIDC_CLIENT_SECRET=s -e APP_ORIGIN=http://wf.example -e OIDC_REDIRECT_URI=http://wf.example/auth/callback watchfloor:ci 2> err.txt; then
             echo "The image started with an insecure configuration"; exit 1; fi
           grep -q "APP_ORIGIN: must use https" err.txt
+
+  infra:
+    name: Azure templates and deployment script
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Compiles the Bicep templates and both parameter files (no Azure sign-in, nothing is deployed)
+      - name: Bicep build
+        run: |
+          az bicep install
+          az bicep build --file infra/azure/main.bicep --stdout > /dev/null
+          for p in staging production; do WF_POSTGRES_ADMIN_PASSWORD=placeholder-for-the-build-only az bicep build-params --file infra/azure/$p.bicepparam --stdout > /dev/null; done
+      - name: Rollout script syntax
+        run: bash -n infra/azure/rollout.sh

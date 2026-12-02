@@ -1,0 +1,88 @@
+# Deployment to Azure Container Apps (ADR-0008).
+# Switched off until the repository variable AZURE_CLIENT_ID is set: every job checks it first.
+#
+# Staging:    after CI passes on main, the same commit is built, pushed to the staging registry,
+#             migrated (the migration job) and rolled out; then the health check must answer.
+# Production: started by hand (Actions → Deploy → Run workflow) with the commit to release. The image
+#             already tested in staging is copied to the production registry, then migrated and
+#             rolled out. Give the "production" GitHub environment required reviewers.
+#
+# Set per GitHub environment ("staging", "production"), as variables (none of these are secrets):
+#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID   the deployment identity, signed in with
+#                                                            a federated credential (no password stored)
+#   AZURE_RESOURCE_GROUP, ACR_NAME, CONTAINER_APP, MIGRATE_JOB  from the Bicep outputs (infra/azure)
+#   STAGING_ACR_NAME (production only)                       the staging registry to copy the image from
+# Repository variable (to switch the pipeline on): AZURE_CLIENT_ID (any non-empty value)
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit to release to production (it must already be in staging)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write   # the federated sign-in to Azure
+
+concurrency:
+  group: deploy-${{ github.event_name == 'workflow_dispatch' && 'production' || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    if: vars.AZURE_CLIENT_ID != '' && github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: staging
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build and push the image
+        run: |
+          az acr login --name "${{ vars.ACR_NAME }}"
+          IMAGE="${{ vars.ACR_NAME }}.azurecr.io/watchfloor:$SHA"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Migrate and roll out
+        run: bash infra/azure/rollout.sh "${{ vars.AZURE_RESOURCE_GROUP }}" "${{ vars.CONTAINER_APP }}" "${{ vars.MIGRATE_JOB }}" "$IMAGE"
+
+  production:
+    if: vars.AZURE_CLIENT_ID != '' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: production
+    env:
+      SHA: ${{ inputs.sha }}
+    steps:
+      - name: The commit must be a full SHA
+        run: '[[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Give the full 40-character commit SHA."; exit 1; }'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.sha }}
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Copy the image tested in staging
+        run: |
+          az acr import --name "${{ vars.ACR_NAME }}" --source "${{ vars.STAGING_ACR_NAME }}.azurecr.io/watchfloor:$SHA" --image "watchfloor:$SHA"
+          echo "IMAGE=${{ vars.ACR_NAME }}.azurecr.io/watchfloor:$SHA" >> "$GITHUB_ENV"
+      - name: Migrate and roll out
+        run: bash infra/azure/rollout.sh "${{ vars.AZURE_RESOURCE_GROUP }}" "${{ vars.CONTAINER_APP }}" "${{ vars.MIGRATE_JOB }}" "$IMAGE"

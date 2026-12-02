@@ -12,7 +12,9 @@
     "check": "tsc -p tsconfig.json && vitest run --exclude \"test/**/*.integration.test.ts\"",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "db:verify": "tsx --env-file-if-exists=.env scripts/db-verify.ts",
+    "audit:compare": "tsx --env-file-if-exists=.env scripts/audit-compare.ts"
   },
   "dependencies": {
     "@fastify/cookie": "11.0.2",

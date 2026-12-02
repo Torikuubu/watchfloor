@@ -214,8 +214,8 @@ Watchfloor API  ── RBAC check on every request ── append-only audit
 
 - [x] Backend with OIDC sign-in and server sessions is in place (phase 3)
 - [x] Every API endpoint checks a permission; tests prove a viewer cannot write (phases 3 and 4)
-- [ ] Audit table is append-only and shipped off the box (append-only and hash-chained done; shipping off the box is phase 6)
-- [ ] Credentials are in a vault; the browser holds none
+- [x] Audit table is append-only, hash-chained and copied off the database (every event to the platform's log store; `audit:compare` finds changes; phase 6, ADR-0008)
+- [ ] Credentials are in a vault; the browser holds none (the Azure templates use Key Vault references only; ticked once deployed)
 - [x] CSP (no `unsafe-inline` for scripts) and security headers are set; SRI hashes verified (`node scripts/sri.mjs`) (phase 6, ADR-0008)
 - [ ] Simulated-data banners are replaced by a clear data-source indicator showing the real connection state
 - [ ] A security review of the backend has been done

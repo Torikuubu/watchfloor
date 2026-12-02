@@ -49,13 +49,30 @@ in containers), a dependency audit that fails on high or critical findings, a se
 of the whole history (gitleaks), and an image build that must refuse an insecure hosted
 configuration.
 
-## Still to do in phase 6 (part 2)
+## Part 2 (added 2026-12-02): built, not yet deployed
 
-Infrastructure as code for the Azure resources (staging and production), the deployment
-pipeline (needs access to an Azure subscription and an Entra ID app registration),
-shipping the audit log off the database, a tested backup restore, monitoring and alerts,
-and the security review. The image still carries build tools (the TypeScript runner and
-the Prisma CLI, used for migrations); a slimmer image is a later improvement.
+- **Azure resources as code** (`infra/azure/main.bicep`, one parameter file per environment):
+  Log Analytics, a user-assigned managed identity (pulls images, reads secrets), Key Vault
+  (RBAC, purge protection), a container registry, PostgreSQL Flexible Server (automatic backups:
+  7 days in staging; 35 days, geo-redundant and zone-redundant in production), the Container Apps
+  environment, the app (one replica, health probes) and a migration job. Secrets reach the app
+  only as Key Vault references. Deployed in two steps, so the secrets and the first image exist
+  before the app. CI compiles the templates on every push.
+- **Deployment pipeline** (`.github/workflows/deploy.yml`), switched off until the repository
+  variable `AZURE_CLIENT_ID` is set: staging after CI passes on `main`; production by hand,
+  copying the image tested in staging; signs in to Azure with a federated credential (no stored
+  password); each rollout migrates first and checks health and the CSP afterwards.
+- **The audit log leaves the database**: every event is written, after it is stored, as one JSON
+  line to the app's output, which Container Apps keeps in Log Analytics (2 years in production),
+  out of reach of database administrators. `audit:compare` finds any event changed or deleted in
+  the database, even if the chain was rebuilt (tested).
+- **Restore check**: `db:verify` confirms every migration is applied and the audit chain
+  verifies after a restore; CI restores a dump into an empty database and compares (tested). The
+  restore of an Azure backup itself is a manual step in `infra/azure/README.md`.
+
+Still open: monitoring alert rules (once an environment exists), private networking for the
+database, more than one replica (live updates are in-process), a slimmer image (it carries the
+TypeScript runner and the Prisma CLI used for migrations), and the security review.
 
 ## Consequences
 

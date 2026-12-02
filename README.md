@@ -82,8 +82,10 @@ which requires https for the app and the identity provider and refuses to start
 otherwise. Secrets come from environment variables (Azure Key Vault when hosted), never
 from the image. Database migrations are a separate step with the same image:
 `docker run --rm -e DATABASE_URL=... watchfloor ./node_modules/.bin/prisma migrate deploy`.
-The target is Azure Container Apps with sign-in through Microsoft Entra ID; the Azure
-resources and deployment come next.
+The target is Azure Container Apps with sign-in through Microsoft Entra ID: the templates,
+the deployment pipeline (off until Azure is set up) and the setup steps are in
+[infra/azure/README.md](infra/azure/README.md). `pnpm --filter @watchfloor/api db:verify` checks a
+database after a restore; `audit:compare` checks the audit log against its copy in the platform's logs.
 
 GitHub Actions (`.github/workflows/ci.yml`) runs the checks, the integration tests, a
 dependency audit, a secret scan and the image build on every push to `main` and every
