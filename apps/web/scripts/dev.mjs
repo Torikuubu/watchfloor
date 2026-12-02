@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from './build.mjs';
-import {PROXIED, forwards} from './proxy-rules.mjs';
+import {PROXIED, forwards, FORWARD_HEADERS} from './proxy-rules.mjs';
 import {pageCsp} from './csp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,7 +30,7 @@ fs.watch(path.join(ROOT, 'src'), {recursive:true}, () => { clearTimeout(timer); 
 
 // Same origin for the page, the API and sign-in, so the browser needs no CORS and the session
 // cookie belongs to this origin. Reads pass; the writes allowed are listed in proxy-rules.mjs.
-const FORWARD = ['accept', 'cookie', 'origin', 'user-agent', 'content-type', 'content-length'];
+const FORWARD = FORWARD_HEADERS;
 function proxyApi(req, res){
   if (!forwards(req.method, req.url)){ res.writeHead(405, {'Content-Type':'application/json'}); res.end('{"error":{"code":"bad_request","message":"The dev proxy does not forward this request (see scripts/proxy-rules.mjs)."}}'); return; }
   const headers = Object.fromEntries(FORWARD.filter(h => req.headers[h] !== undefined).map(h => [h, req.headers[h]]));

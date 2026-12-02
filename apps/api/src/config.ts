@@ -54,6 +54,14 @@ const Env = z.object({
   // so page, API and sign-in share one origin. Unset: the web dev server serves it.
   WEB_DIR: z.string().min(1).optional(),
 
+  // Evidence files (ADR-0011): Azure Blob Storage. In Azure, the account URL (the app signs in with
+  // its managed identity, AZURE_CLIENT_ID picks which one); locally, a connection string
+  // ("UseDevelopmentStorage=true" for Azurite). Neither: attaching files is switched off.
+  EVIDENCE_STORAGE_URL: z.string().url().refine(u => /^https:\/\/[a-z0-9]{3,24}\.blob\.core\.windows\.net\/?$/.test(u), 'must be https://<account>.blob.core.windows.net').optional(),
+  EVIDENCE_STORAGE_CONNECTION_STRING: z.string().min(1).optional(),
+  EVIDENCE_CONTAINER: z.string().regex(/^[a-z0-9](?!.*--)[a-z0-9-]{1,61}[a-z0-9]$/, 'a container name: lower-case letters, digits and hyphens').default('evidence'),
+  AZURE_CLIENT_ID: z.string().uuid().optional(),
+
   // Data retention (ADR-0007): days to keep each kind of data. Unset: kept, nothing is deleted.
   // Agree the periods with the data protection officer before setting them.
   RETENTION_SESSIONS_DAYS: RetentionDays,

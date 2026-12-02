@@ -107,6 +107,13 @@ ContainerAppConsoleLogs_CL
 Export the result as JSON lines, then run `pnpm --filter @watchfloor/api audit:compare -- <file>`
 with `DATABASE_URL` pointing at the database. It reports any event changed or deleted in the database.
 
+## Evidence files
+
+The template creates a storage account for evidence files (ADR-0011): private, https only, no
+account keys (the app's managed identity has Storage Blob Data Contributor on it), blob versioning
+and 30 days of soft delete. The app gets its address in `EVIDENCE_STORAGE_URL`. Microsoft Defender
+for Storage (malware scanning on upload) is not switched on; enable it on the account if wanted.
+
 ## Monitoring and alerts
 
 Created with the app (`deployApp = true`). Put the addresses that should get alerts in

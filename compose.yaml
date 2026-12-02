@@ -1,6 +1,6 @@
 # Local development database. Not for production: the credentials below are
 # development-only and the port is bound to this computer (127.0.0.1) only.
-#   docker compose up -d        start PostgreSQL
+#   docker compose up -d        start PostgreSQL, Keycloak and the storage emulator
 #   docker compose down         stop it (data is kept in the named volume)
 #   docker compose down -v      stop it and delete the data
 services:
@@ -37,5 +37,15 @@ services:
       interval: 5s
       timeout: 5s
       retries: 40
+  # Local Azure Blob Storage for evidence files (ADR-0011). The API connects with the connection
+  # string UseDevelopmentStorage=true; the emulator's account and key are public and development-only.
+  azurite:
+    image: mcr.microsoft.com/azure-storage/azurite:3.37.0
+    command: ["azurite-blob", "--blobHost", "0.0.0.0", "--blobPort", "10000", "--location", "/data", "--skipApiVersionCheck"]
+    ports:
+      - "127.0.0.1:10000:10000"
+    volumes:
+      - watchfloor-blobs:/data
 volumes:
   watchfloor-pg:
+  watchfloor-blobs:

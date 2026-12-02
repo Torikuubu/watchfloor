@@ -54,6 +54,8 @@ function cleanIncident(x){
     iocs:objList(x.iocs, 100, c => cleanText(c.value, 300) ? {type:cleanText(c.type, 40), value:cleanText(c.value, 300), verdict:cleanText(c.verdict, 30), note:cleanText(c.note, 300), firstSeen:tOk(c.firstSeen) || x.created} : null),
     evidence:objList(x.evidence, 200, (e, k) => cleanText(e.name, 160) ? {id:typeof e.id === 'string' && SAFE_ID.test(e.id) ? e.id : `ev-${x.id}-${k}`, name:cleanText(e.name, 160), kind:cleanText(e.kind, 40), detail:cleanText(e.detail, 300), desc:cleanText(e.desc, 1000, true),
       by:personName(e.by), t:tOk(e.t) || x.created, collectedAt:tOk(e.collectedAt) || undefined, source:cleanText(e.source, 200),
+      // the attached file's record (API mode, ADR-0011)
+      file:isObj(e.file) && /^[a-f0-9]{64}$/.test(e.file.sha256) && Number.isInteger(e.file.size) ? {name:cleanText(e.file.name, 200), size:e.file.size, sha256:e.file.sha256, by:personName(e.file.by), t:tOk(e.file.t)} : undefined,
       entity:isObj(e.entity) && typeof e.entity.type === 'string' && /^(incident|alert|user|host|ip|domain|hash|other)$/.test(e.entity.type) ? {type:e.entity.type, key:cleanText(e.entity.key, 300), label:cleanText(e.entity.label, 200)} : null,
       hash:typeof e.hash === 'string' && /^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/i.test(e.hash) ? e.hash.toLowerCase() : undefined} : null),
     chain:objList(x.chain, 500, cleanChainItem),

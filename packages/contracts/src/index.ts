@@ -145,7 +145,11 @@ export const Evidence = z.object({
   collectedAt: Timestamp.nullable(), source: z.string(),
   entity: z.object({type: z.enum(['incident', 'alert', 'user', 'host', 'ip', 'domain', 'hash', 'other']), key: z.string(), label: z.string()}).nullable(),
   hash: z.string().regex(/^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/).nullable(),
+  // The attached file, if any (ADR-0011): its record, never its contents
+  file: z.object({name: z.string(), size: z.number().int().nonnegative(), sha256: z.string().regex(/^[a-f0-9]{64}$/), uploadedBy: z.string(), uploadedAt: Timestamp}).nullable(),
 });
+// Evidence files (ADR-0011): POST and GET /api/v1/incidents/:id/evidence/:evidenceId/file
+export const EVIDENCE_MAX_BYTES = 25 * 1024 * 1024;
 export const IncidentLink = z.object({incident: IncidentId, status: z.enum(['confirmed', 'dismissed']), reason: z.string(), by: z.string(), t: Timestamp});
 export const CorrelatedAlert = z.object({
   alert: z.number().int().nonnegative(), t: Timestamp, rule: z.number().int(), level: z.number().int().min(0).max(15),
@@ -482,6 +486,8 @@ export const Workspace = z.object({
   agents: z.array(AgentRecord).max(5000),
   // alerts stored per hour over the last 14 days, oldest first; the last entry is the hour ending at generatedAt
   alertHours: z.array(z.number().int().nonnegative()).max(14 * 24),
+  // what this server offers; evidenceFiles: storage for evidence files is set up (ADR-0011)
+  features: z.object({evidenceFiles: z.boolean()}).default({evidenceFiles: false}),
   sources: z.array(DataSource),
 });
 export type Workspace = z.infer<typeof Workspace>;

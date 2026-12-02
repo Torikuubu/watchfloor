@@ -19,6 +19,7 @@ import {nightlyStats} from './stats.ts';
 import {admin} from './users.ts';
 import {loadWebPage} from './web.ts';
 import {people} from './people.ts';
+import {azureBlobStore, evidenceFiles as evidenceFileService} from './evidence-files.ts';
 
 const config = loadConfig();
 const db = new PrismaClient();
@@ -47,14 +48,20 @@ if (interrupted) console.warn(`${interrupted} simulated automation run(s) were i
 
 // Background jobs (ADR-0007): deadlines every minute, Teams/Slack deliveries, the handover
 // reminder every 5 minutes, statistics every hour and the clean-up once a day
-const stats = nightlyStats(db), retention = dataRetention(db, audit, retentionPeriods(config));
+// Evidence files (ADR-0011): only when storage is configured
+const blobs = config.EVIDENCE_STORAGE_URL || config.EVIDENCE_STORAGE_CONNECTION_STRING
+  ? await azureBlobStore({accountUrl: config.EVIDENCE_STORAGE_URL, connectionString: config.EVIDENCE_STORAGE_CONNECTION_STRING, container: config.EVIDENCE_CONTAINER, clientId: config.AZURE_CLIENT_ID})
+  : null;
+const evidenceFiles = blobs ? evidenceFileService(db, blobs, audit, publish) : undefined;
+console.log(blobs ? `Evidence files: kept in the "${config.EVIDENCE_CONTAINER}" container.` : 'Evidence files: no storage set up (EVIDENCE_STORAGE_URL), so files cannot be attached.');
+const stats = nightlyStats(db), retention = dataRetention(db, audit, retentionPeriods(config), evidenceFiles?.removeForIncidents);
 const periods = Object.entries(retentionPeriods(config)).filter(([, d]) => d);
 console.log(periods.length ? `Clean-up: deletes ${periods.map(([k, d]) => `${k} after ${d} days`).join(', ')}.` : 'Clean-up: no retention periods set (RETENTION_*_DAYS), so nothing is deleted.');
 jobs = await startJobs(config.DATABASE_URL, {checkDeadlines: deadlineCheck(db, audit, publish, chat.notify), chat: () => chat,
   remindHandover: handoverReminder(db, audit, chat.notify), dailyStats: () => stats.run(), retention: () => retention.run()});
 
 const app = buildApp({store, auth, commands, events, admin: admin(db, audit), runs, handovers: shiftHandovers(db, audit, publish, undefined, chat.notify),
-  settings: teamSettings(db, audit, publish), chat, stats, retention, people: people(db, audit, publish), version: '0.10.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL,
+  settings: teamSettings(db, audit, publish), chat, stats, retention, people: people(db, audit, publish), evidenceFiles, version: '0.11.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL,
   web: config.WEB_DIR ? loadWebPage(config.WEB_DIR) : undefined, hosted: config.DEPLOYMENT === 'hosted'});
 if (config.WEB_DIR) console.log(`Serving the web app from ${config.WEB_DIR} at ${config.APP_ORIGIN}/`);
 

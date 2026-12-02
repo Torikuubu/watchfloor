@@ -25,7 +25,7 @@ const ENTITY = ['incident', 'alert', 'user', 'host', 'ip', 'domain', 'hash', 'ot
 // Everything an incident detail includes, in a stable order
 const DETAIL = {
   notes: {orderBy: {t: 'asc'}}, timeline: {orderBy: {t: 'asc'}}, indicators: {orderBy: {id: 'asc'}}, actions: {orderBy: {id: 'asc'}},
-  evidence: {orderBy: {t: 'asc'}}, links: {orderBy: {t: 'asc'}}, correlated: {orderBy: {t: 'asc'}},
+  evidence: {orderBy: {t: 'asc'}, include: {file: true}}, links: {orderBy: {t: 'asc'}}, correlated: {orderBy: {t: 'asc'}},
 } satisfies Prisma.IncidentInclude;
 type DetailRow = Prisma.IncidentGetPayload<{include: typeof DETAIL}>;
 
@@ -42,6 +42,7 @@ function detail(r: DetailRow): IncidentDetail {
     actions: r.actions.map(a => ({id: a.id, kind: a.kind, text: a.text, state: a.state, by: a.by, changedAt: isoOrNull(a.changedAt)})),
     evidence: r.evidence.map(e => ({id: e.id, name: e.name, kind: e.kind, detail: e.detail, description: e.description, by: e.by, t: iso(e.t),
       collectedAt: isoOrNull(e.collectedAt), source: e.source, hash: e.hash,
+      file: e.file ? {name: e.file.fileName, size: e.file.size, sha256: e.file.sha256, uploadedBy: e.file.uploadedBy, uploadedAt: iso(e.file.uploadedAt)} : null,
       entity: e.entityType && (ENTITY as readonly string[]).includes(e.entityType) ? {type: e.entityType as typeof ENTITY[number], key: e.entityKey ?? '', label: e.entityLabel ?? ''} : null})),
     links: r.links.map(l => ({incident: l.otherId, status: l.status, reason: l.reason, by: l.by, t: iso(l.t)})),
     correlatedAlerts: r.correlated.map(c => ({alert: c.alertId, t: iso(c.t), rule: c.rule, level: c.level, description: c.description, count: c.count,
@@ -103,7 +104,7 @@ export class PrismaStore implements DataStore {
       alertHours(this.db, now),
     ]);
     const runs = [...new Map([...recentRuns, ...pendingRuns].map(r => [r.id, r])).values()].map(r => runOut(r, viewerId));
-    return {generatedAt: iso(now), incidents: incidents.map(detail), alerts: alerts.map(alertOut), runs, handovers: handovers.map(handoverOut), settings, people, agents, alertHours: hours, sources};
+    return {generatedAt: iso(now), incidents: incidents.map(detail), alerts: alerts.map(alertOut), runs, handovers: handovers.map(handoverOut), settings, people, agents, alertHours: hours, features: {evidenceFiles: false}, sources};
   }
 
   async listAlerts(q: AlertListQuery) {

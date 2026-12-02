@@ -189,8 +189,23 @@ model Evidence {
   entityKey   String?
   entityLabel String?
   hash        String?
+  file        EvidenceFile?
 
   @@index([incidentId])
+}
+
+// The file attached to an evidence record (ADR-0011). The bytes are in Blob Storage under blobName;
+// this row is the chain-of-custody record. One file per record, never replaced.
+model EvidenceFile {
+  evidenceId   String   @id
+  evidence     Evidence @relation(fields: [evidenceId], references: [id], onDelete: Cascade)
+  blobName     String   @unique
+  fileName     String
+  size         Int
+  sha256       String
+  uploadedBy   String
+  uploadedById String?
+  uploadedAt   DateTime
 }
 
 // An analyst's review of whether two incidents are related; stored once per direction

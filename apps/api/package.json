@@ -18,6 +18,8 @@
     "build": "node scripts/build-server.mjs"
   },
   "dependencies": {
+    "@azure/identity": "4.14.1",
+    "@azure/storage-blob": "12.34.0",
     "@fastify/cookie": "11.0.2",
     "@prisma/client": "6.10.1",
     "@watchfloor/contracts": "workspace:*",

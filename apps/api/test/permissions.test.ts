@@ -47,6 +47,8 @@ const MATRIX: Record<string, Access> = {
   'GET /api/v1/retention': 'admin.users',
   'GET /api/v1/people': 'incidents.view',
   'POST /api/v1/people/:id': 'floor.manage',
+  'POST /api/v1/incidents/:id/evidence/:evidenceId/file': 'incidents.update',
+  'GET /api/v1/incidents/:id/evidence/:evidenceId/file': 'incidents.view',
 };
 
 // A valid example of every incident command: that endpoint checks the command's own permission
@@ -71,7 +73,7 @@ const ORIGIN = 'http://127.0.0.1:5173';
 // Every service fails if it is reached: nothing behind a route runs for real
 const stub = new Proxy({}, {get: () => async () => { throw new Error('stub: reached the service'); }}) as never;
 const app = buildApp({store: stub, auth: fakeAuth(), version: 't', appOrigin: ORIGIN, logLevel: 'silent', rateLimits: false,
-  commands: stub, admin: stub, runs: stub, handovers: stub, settings: stub, chat: stub, stats: stub, retention: stub, events: stub, people: stub,
+  commands: stub, admin: stub, runs: stub, handovers: stub, settings: stub, chat: stub, stats: stub, retention: stub, events: stub, people: stub, evidenceFiles: stub,
   web: {html: Buffer.from('<html></html>'), csp: "default-src 'none'"}});
 
 // "METHOD path" for every route, read from Fastify's route tree
@@ -91,7 +93,7 @@ async function registeredRoutes() {
 }
 
 const IDS: Record<string, string> = {':id': '1'};
-const urlFor = (route: string) => route.split(' ')[1]!.replace(/\/:id(?=\/|$)/g, (_s, i, all: string) =>
+const urlFor = (route: string) => route.split(' ')[1]!.replace(':evidenceId', 'ev-1').replace(/\/:id(?=\/|$)/g, (_s, i, all: string) =>
   all.startsWith('/api/v1/incidents') ? '/INC-1' : all.startsWith('/api/v1/runs') ? '/RUN-1' : all.startsWith('/api/v1/alerts') ? '/1' : `/${IDS[':id']}`);
 const call = (route: string, who: string | null, body: object = {}) => {
   const [method] = route.split(' ');

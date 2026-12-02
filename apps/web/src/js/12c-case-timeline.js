@@ -77,7 +77,7 @@ function caseEvidenceHtml(i, cU){
       <div class="ev-m">Collected ${whenTxt(e.collectedAt || e.t)} · ${esc(e.by || 'unknown')}${e.collectedAt && e.t && Math.abs(e.t - e.collectedAt) > MIN ? ` · recorded ${whenTxt(e.t)}` : ''}</div>
       ${e.source ? `<div class="ev-m">Kept at <span class="mono">${esc(e.source)}</span></div>` : ''}
       ${e.entity ? `<div class="ev-m">Relates to <button class="link-btn" data-ev-map="${esc(e.entity.type)}|${esc(e.entity.key)}" data-tip="Show on the relationship map">${esc(e.entity.label)}</button></div>` : ''}
-      ${e.hash ? `<div class="ev-m mono ev-hash">${esc(e.hash)}</div>` : ''}</div>`).join('')}</div>` : '<div class="muted" style="font-size:12.5px">No evidence recorded yet. Record what you collected and where the original is kept.</div>'}
+      ${e.hash ? `<div class="ev-m mono ev-hash">${esc(e.hash)}</div>` : ''}${evidenceFileHtml(i, e, cU)}</div>`).join('')}</div>` : '<div class="muted" style="font-size:12.5px">No evidence recorded yet. Record what you collected and where the original is kept.</div>'}
     ${cU ? `<details class="ev-add"${list.length ? '' : ' open'}><summary>Record evidence</summary><form id="evForm" class="ev-form" novalidate>
       <div class="field"><label for="evName">What was collected</label><input class="input" id="evName" maxlength="160" autocomplete="off" required></div>
       <div class="ev-row"><div class="field"><label for="evKind">Type</label><select class="select" id="evKind">${EVIDENCE_KINDS.map(t => `<option>${t}</option>`).join('')}</select></div>
@@ -89,7 +89,9 @@ function caseEvidenceHtml(i, cU){
       <p class="ev-err" id="evErr" role="alert" hidden></p>
       <div class="actions-row"><button class="btn sm primary" type="submit">${ICON.plus}Record evidence</button></div>
     </form></details>` : ''}
-    <p class="muted" style="margin:10px 0 0;font-size:12px">Metadata only. Watchfloor does not upload, store or verify files, and this list is not a chain-of-custody record. Keep originals in your evidence store.</p>
+    <p class="muted" style="margin:10px 0 0;font-size:12px">${EVIDENCE_FILES
+      ? "Files attached here are kept in Watchfloor's evidence store with their size, SHA-256 and who attached them, and cannot be replaced. Larger originals (disk and memory images) stay in your evidence store: record where."
+      : 'Metadata only. Watchfloor does not upload, store or verify files, and this list is not a chain-of-custody record. Keep originals in your evidence store.'}</p>
   </div></div>`;
 }
 function bindCaseTimelineEvidence(i, root){
@@ -98,6 +100,10 @@ function bindCaseTimelineEvidence(i, root){
   $$('[data-tl-node]', root).forEach(b => b.addEventListener('click', () => openRelMap({inc:i.id, node:b.dataset.tlNode})));
   $$('[data-tl-runs]', root).forEach(b => b.addEventListener('click', () => { pbTab = 'runs'; go('playbooks'); }));
   $$('[data-ev-map]', root).forEach(b => b.addEventListener('click', () => { const [type, key] = b.dataset.evMap.split('|'); openRelMap({inc:i.id, node:relKey(type, key)}); }));
+  // Evidence files (ADR-0011)
+  $$('[data-ev-attach]', root).forEach(b => b.addEventListener('click', () => { const inp = $$('[data-ev-file]', root).find(x => x.dataset.evFile === b.dataset.evAttach); if (inp) inp.click(); }));
+  $$('[data-ev-file]', root).forEach(inp => inp.addEventListener('change', () => { const file = inp.files && inp.files[0]; if (file) attachEvidenceFile(i, inp.dataset.evFile, file); }));
+  $$('[data-ev-download]', root).forEach(b => b.addEventListener('click', () => downloadEvidenceFile(i, i.evidence.find(e => e.id === b.dataset.evDownload))));
   const f = $('#evForm', root); if (!f) return;
   f.addEventListener('submit', e => {
     e.preventDefault();

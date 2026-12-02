@@ -7,7 +7,7 @@ import cookie from '@fastify/cookie';
 import {z} from 'zod';
 import {AlertId, AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
   IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, RUN_STATES, AutomationRun, RunDecision, RunId, RunList, RunRequest,
-  SignOutResult, UserChange, UserList, UserRecord, Workspace, Handover, HandoverList, SignHandover, TeamSettings, TeamTargets, TeamShifts, ChatOverview, DailyStatList, RetentionReport, Person, PersonChange, type Permission} from '@watchfloor/contracts';
+  SignOutResult, UserChange, UserList, UserRecord, Workspace, Handover, HandoverList, SignHandover, TeamSettings, TeamTargets, TeamShifts, ChatOverview, DailyStatList, RetentionReport, Person, PersonChange, EVIDENCE_MAX_BYTES, type Permission} from '@watchfloor/contracts';
 import {CommandError, type Commands} from './commands.ts';
 import {AdminError, type Admin} from './users.ts';
 import {RunError, type Runs} from './runs.ts';
@@ -18,6 +18,7 @@ import type {NightlyStats} from './stats.ts';
 import type {DataRetention} from './retention.ts';
 import type {WebPage} from './web.ts';
 import {PeopleError, type People} from './people.ts';
+import {EvidenceFileError, type EvidenceFiles} from './evidence-files.ts';
 import {DEFAULT_LIMITS, rateLimiter, type Limit, type Limits} from './ratelimit.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
@@ -56,6 +57,7 @@ export interface AppOptions {
   hosted?: boolean;       // behind the platform's TLS ingress (ADR-0008): trust one proxy hop, send HSTS
   rateLimits?: Limits | false; // ADR-0009; false only in tests that are not about limits
   people?: People;        // seating and presence (ADR-0010)
+  evidenceFiles?: EvidenceFiles; // evidence files in Blob Storage (ADR-0011)
   logLevel?: string;
 }
 
@@ -64,7 +66,7 @@ export const logUrl = (url: string) => url.startsWith('/auth/') ? url.split('?')
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, rateLimits = DEFAULT_LIMITS, people, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, rateLimits = DEFAULT_LIMITS, people, evidenceFiles, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'], censor: '[redacted]'},
       // The sign-in callback's address carries a one-time code and state: log only the path there
@@ -97,7 +99,11 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
   app.setNotFoundHandler((_req, reply) => fail(reply, 'not_found', 'No such endpoint.'));
   app.setErrorHandler((err, req, reply) => {
     if (err instanceof BadCursor) return fail(reply, 'bad_request', 'The cursor is not valid. Start again without it.');
-    if ((err as {statusCode?: number}).statusCode === 400) return fail(reply, 'bad_request', 'The request could not be read.');
+    const status = (err as {statusCode?: number}).statusCode;
+    if (status === 400) return fail(reply, 'bad_request', 'The request could not be read.');
+    // Too big for the route (bodyLimit), or a body type the route does not take
+    if (status === 413) return reply.code(413).send({error: {code: 'bad_request', message: `Too large: requests can be up to ${req.url.includes('/evidence/') ? `${EVIDENCE_MAX_BYTES / 1024 / 1024} MB for a file` : '64 KB'}.`}} satisfies ErrorBody);
+    if (status === 415) return reply.code(415).send({error: {code: 'bad_request', message: 'That content type is not accepted here.'}} satisfies ErrorBody);
     req.log.error({err}, 'request failed');
     return fail(reply, 'internal', 'Something went wrong. It has been logged.');
   });
@@ -192,7 +198,7 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
   });
 
   // Everything the web app needs to start, in one bounded response
-  app.get('/api/v1/workspace', {preHandler: can('incidents.view')}, async req => Workspace.parse(await store.workspace(req.principal!.userId)));
+  app.get('/api/v1/workspace', {preHandler: can('incidents.view')}, async req => Workspace.parse({...await store.workspace(req.principal!.userId), features: {evidenceFiles: !!evidenceFiles}}));
 
   app.get('/api/v1/data-sources', {preHandler: signedIn}, async () => DataSourceList.parse({items: await store.dataSources()}));
 
@@ -324,6 +330,42 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
     const body = parse(PersonChange, req.body, reply); if (!body) return reply;
     try { return {items: z.array(Person).parse(await people.change(req.params.id, body, req.principal!, meta(req)))}; }
     catch (e) { if (e instanceof PeopleError) return fail(reply, e.code, e.message); throw e; }
+  });
+
+  /* ---------- Evidence files (ADR-0011). Upload: the raw bytes, the file name in X-File-Name (URI-encoded).
+     Download: always an attachment of type application/octet-stream, never shown in the browser. */
+  if (evidenceFiles) app.register(async scope => {
+    // Only this route takes a body bigger than 64 KB, and only as raw bytes
+    scope.addContentTypeParser('application/octet-stream', {parseAs: 'buffer', bodyLimit: EVIDENCE_MAX_BYTES}, (_req, body, done) => done(null, body));
+    const ids = (req: FastifyRequest<{Params: {id: string; evidenceId: string}}>, reply: FastifyReply) => {
+      const id = parse(IncidentId, req.params.id, reply); if (!id) return null;
+      if (!/^[\w-]{1,60}$/.test(req.params.evidenceId)) { fail(reply, 'bad_request', 'Not a valid evidence ID.'); return null; }
+      return {id, evidenceId: req.params.evidenceId};
+    };
+    const evidenceError = (reply: FastifyReply, e: unknown) => { if (e instanceof EvidenceFileError) return fail(reply, e.code, e.message); throw e; };
+    const url = '/api/v1/incidents/:id/evidence/:evidenceId/file';
+
+    scope.post<{Params: {id: string; evidenceId: string}}>(url, {preHandler: [sameOrigin, can('incidents.update')], bodyLimit: EVIDENCE_MAX_BYTES}, async (req, reply) => {
+      const at = ids(req, reply); if (!at) return reply;
+      if (!Buffer.isBuffer(req.body)) return fail(reply, 'bad_request', 'Send the file as application/octet-stream.');
+      let name = '';
+      try { name = decodeURIComponent(String(req.headers['x-file-name'] ?? '')); } catch { return fail(reply, 'bad_request', 'The file name could not be read.'); }
+      try { await evidenceFiles.attach(at.id, at.evidenceId, name, req.body, req.principal!, meta(req)); }
+      catch (e) { return evidenceError(reply, e); }
+      return reply.code(201).send(IncidentDetail.parse(await store.getIncident(at.id)));
+    });
+
+    scope.get<{Params: {id: string; evidenceId: string}}>(url, {preHandler: can('incidents.view')}, async (req, reply) => {
+      const at = ids(req, reply); if (!at) return reply;
+      let f;
+      try { f = await evidenceFiles.open(at.id, at.evidenceId, req.principal!, meta(req)); } catch (e) { return evidenceError(reply, e); }
+      // The plain-ASCII name for old browsers: no quotes or backslashes that could end the header value
+      const ascii = f.fileName.replace(/[^\x20-\x7e]|["\\]/g, '_');
+      return reply.header('Content-Type', 'application/octet-stream')
+        .header('Content-Disposition', `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(f.fileName).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())}`)
+        .header('Content-Length', String(f.size)).header('X-Evidence-SHA256', f.sha256)
+        .header('Content-Security-Policy', "default-src 'none'; sandbox").send(f.stream);
+    });
   });
 
   /* ---------- Nightly statistics and the clean-up report (ADR-0007, part 2) */

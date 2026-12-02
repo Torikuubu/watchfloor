@@ -31,7 +31,8 @@ function categories(db: PrismaClient) {
   ];
 }
 
-export function dataRetention(db: PrismaClient, audit: AuditLog, periods: RetentionPeriods) {
+// beforeIncidents: called with the closed incidents about to be deleted (their evidence files go first)
+export function dataRetention(db: PrismaClient, audit: AuditLog, periods: RetentionPeriods, beforeIncidents?: (ids: string[]) => Promise<unknown>) {
   const cats = categories(db);
   return {
     async run(now: Date = new Date()): Promise<Record<Key, number>> {
@@ -40,7 +41,10 @@ export function dataRetention(db: PrismaClient, audit: AuditLog, periods: Retent
         const days = periods[c.key] ?? null;
         let deleted = 0;
         if (days) {
-          deleted = (await c.remove(c.where(new Date(now.getTime() - days * DAY)))).count;
+          const where = c.where(new Date(now.getTime() - days * DAY));
+          if (c.key === 'closedIncidents' && beforeIncidents)
+            await beforeIncidents((await db.incident.findMany({where: where as object, select: {id: true}})).map(i => i.id));
+          deleted = (await c.remove(where)).count;
           if (deleted) await audit({actorId: null, actorName: 'Watchfloor', action: 'retention.delete', target: c.key, details: {periodDays: days, deleted}});
         }
         await db.retentionRun.create({data: {at: now, category: c.key, periodDays: days, deleted}});

@@ -70,7 +70,8 @@ Sign-in: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`. Endpoints
 `POST /api/v1/alerts/:id/promote` ([ADR-0005](docs/adr/0005-alert-promotion-on-the-server.md));
 `POST /api/v1/handovers` ([ADR-0006](docs/adr/0006-shift-handovers-on-the-server.md));
 `POST /api/v1/settings/targets`, `POST /api/v1/settings/shifts` and `POST /api/v1/chat/test`;
-`POST /api/v1/people/:id` ([ADR-0010](docs/adr/0010-roster-agents-and-history-on-the-server.md)) ([ADR-0007](docs/adr/0007-background-jobs-deadlines-and-chat-delivery.md)). Request and response
+`POST /api/v1/people/:id` ([ADR-0010](docs/adr/0010-roster-agents-and-history-on-the-server.md));
+`POST` and `GET /api/v1/incidents/:id/evidence/:evidenceId/file` (evidence files, [ADR-0011](docs/adr/0011-evidence-files-in-blob-storage.md)) ([ADR-0007](docs/adr/0007-background-jobs-deadlines-and-chat-delivery.md)). Request and response
 shapes are in `packages/contracts`.
 
 `dist/index.html` is a single self-contained page. Open it directly or host it on

@@ -127,6 +127,13 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   address. `DEPLOYMENT=hosted` (ADR-0008) may listen on every address, behind the platform's
   TLS ingress, and then requires https for the app and the identity provider (tested). The
   database holds only synthetic sample data.
+- **Evidence files** ([ADR-0011](adr/0011-evidence-files-in-blob-storage.md)): attaching needs
+  `incidents.update` and the same origin, up to 25 MB, once per evidence record (never replaced);
+  stored under a server-made name with the SHA-256 recorded. Downloads need `incidents.view`, are
+  always `application/octet-stream` attachments with `nosniff` and a sandboxing CSP, and are
+  audited (tested). File names never enter the audit log. In Azure the storage account takes no
+  shared keys and no public access; the app signs in with its managed identity. No malware
+  scanning on upload (Defender for Storage is a separate decision).
 - **Seating and presence** ([ADR-0010](adr/0010-roster-agents-and-history-on-the-server.md)): changing
   them needs `floor.manage`, same origin only; a desk must be on the floor plan and holds one
   person (database index; swaps under a lock, tested); audited.

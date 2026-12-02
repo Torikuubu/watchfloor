@@ -39,7 +39,8 @@ export function worldFromWorkspace(ws, {schemaVersion, analystId, typeIndex, ros
     iocs:i.indicators.map(x => ({type:x.type, value:x.value, verdict:x.verdict, note:x.note, firstSeen:ms(x.firstSeen) || undefined})),
     actions:i.actions.map(a => ({id:a.id, kind:a.kind, text:a.text, state:a.state, by:a.by, t:ms(a.changedAt) || undefined})),
     evidence:i.evidence.map(e => ({id:e.id, name:e.name, kind:e.kind, detail:e.detail, desc:e.description, by:e.by, t:ms(e.t),
-      collectedAt:ms(e.collectedAt) || undefined, source:e.source, entity:e.entity || undefined, hash:e.hash || undefined})),
+      collectedAt:ms(e.collectedAt) || undefined, source:e.source, entity:e.entity || undefined, hash:e.hash || undefined,
+      file:e.file ? {name:e.file.name, size:e.file.size, sha256:e.file.sha256, by:e.file.uploadedBy, t:ms(e.file.uploadedAt)} : undefined})),
     links:i.links.map(l => ({inc:l.incident, status:l.status, reason:l.reason, by:l.by, t:ms(l.t)})),
     chain:i.correlatedAlerts.map(c => ({id:c.alert, t:ms(c.t), rule:c.rule, level:c.level, desc:c.description, n:c.count, why:c.reason, agent:c.agent, ip:c.ip})),
   }));

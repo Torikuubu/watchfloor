@@ -100,6 +100,43 @@ resource registryReader 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   properties: {roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', acrPull), principalId: identity.properties.principalId, principalType: 'ServicePrincipal'}
 }
 
+// ---- evidence files (ADR-0011): private, https only, no account keys (the app's identity only),
+// versioned, and deleted blobs and containers kept 30 days
+resource evidenceStore 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+  name: take('${prefix}ev${environment == 'production' ? 'prd' : 'stg'}${unique}', 24)
+  location: location
+  tags: allTags
+  kind: 'StorageV2'
+  sku: {name: prod ? 'Standard_ZRS' : 'Standard_LRS'}
+  properties: {
+    allowBlobPublicAccess: false
+    allowSharedKeyAccess: false
+    minimumTlsVersion: 'TLS1_2'
+    supportsHttpsTrafficOnly: true
+    publicNetworkAccess: 'Enabled'
+  }
+}
+resource evidenceBlobs 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = {
+  parent: evidenceStore
+  name: 'default'
+  properties: {
+    isVersioningEnabled: true
+    deleteRetentionPolicy: {enabled: true, days: 30}
+    containerDeleteRetentionPolicy: {enabled: true, days: 30}
+  }
+}
+resource evidenceContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = {
+  parent: evidenceBlobs
+  name: 'evidence'
+  properties: {publicAccess: 'None'}
+}
+var blobDataContributor = 'ba92f5b4-2d11-453d-a403-e96b0029c9fe' // gitleaks:allow (public built-in role ID)
+resource evidenceWriter 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
+  scope: evidenceStore
+  name: guid(evidenceStore.id, identity.id, blobDataContributor)
+  properties: {roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', blobDataContributor), principalId: identity.properties.principalId, principalType: 'ServicePrincipal'}
+}
+
 // ---- database, with automatic backups (point-in-time restore)
 resource postgres 'Microsoft.DBforPostgreSQL/flexibleServers@2022-12-01' = {
   name: '${name}-db-${take(unique, 6)}'
@@ -158,6 +195,9 @@ var env = [
   {name: 'OIDC_REDIRECT_URI', value: '${appOrigin}/auth/callback'}
   {name: 'CHAT_WEBHOOKS', secretRef: 'chat-webhooks'}
   {name: 'BOOTSTRAP_ADMIN_USERNAME', value: bootstrapAdminUpn}
+  {name: 'EVIDENCE_STORAGE_URL', value: evidenceStore.properties.primaryEndpoints.blob}
+  {name: 'EVIDENCE_CONTAINER', value: evidenceContainer.name}
+  {name: 'AZURE_CLIENT_ID', value: identity.properties.clientId}
   {name: 'LOG_LEVEL', value: 'info'}
 ]
 
@@ -166,7 +206,7 @@ resource app 'Microsoft.App/containerApps@2024-03-01' = if (deployApp) {
   location: location
   tags: allTags
   identity: {type: 'UserAssigned', userAssignedIdentities: {'${identity.id}': {}}}
-  dependsOn: [vaultReader, registryReader, databaseUrl]
+  dependsOn: [vaultReader, registryReader, databaseUrl, evidenceWriter]
   properties: {
     managedEnvironmentId: apps.id
     configuration: {

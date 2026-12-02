@@ -15,7 +15,7 @@ const store: DataStore = {
   getIncident: async () => null,
   listAlerts: async () => ({items: [], nextCursor: null}),
   dataSources: async () => [],
-  workspace: async () => ({generatedAt: T, incidents: [], alerts: [], runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null}, people: [], agents: [], alertHours: [], sources: []}),
+  workspace: async () => ({generatedAt: T, incidents: [], alerts: [], runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null}, people: [], agents: [], alertHours: [], features: {evidenceFiles: false}, sources: []}),
 };
 const build = (auth = fakeAuth()) => buildApp({store, auth, version: 't', appOrigin: ORIGIN, logLevel: 'silent'});
 const as = (cookie?: string) => (cookie ? {cookies: {[SESSION_COOKIE]: cookie}} : {});

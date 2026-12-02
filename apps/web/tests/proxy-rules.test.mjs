@@ -19,6 +19,7 @@ const WRITES = [
   '/api/v1/users/cmabc123def',                  // account changes (24b accessChange)
   '/api/v1/roles/l1',                           // role permissions (24b accessChange)
   '/api/v1/people/a1',                          // seating and presence (22c changePerson)
+  '/api/v1/incidents/INC-4131/evidence/INC-4131-e0/file', // an evidence file (22c attachEvidenceFile)
 ];
 
 test('every write the web app makes is forwarded', () => {
@@ -37,4 +38,10 @@ test('only /api/ and /auth/ go to the API', () => {
   assert.ok(PROXIED.test('/auth/callback?code=x'));
   assert.ok(!PROXIED.test('/index.html'));
   assert.ok(!PROXIED.test('/apix/v1'));
+});
+
+test('the headers the web app needs are passed on, and no others', async () => {
+  const {FORWARD_HEADERS} = await import('../scripts/proxy-rules.mjs');
+  for (const h of ['cookie', 'origin', 'content-type', 'x-file-name']) assert.ok(FORWARD_HEADERS.includes(h), h);
+  for (const h of ['authorization', 'x-forwarded-for', 'host']) assert.ok(!FORWARD_HEADERS.includes(h), h);
 });

@@ -197,7 +197,7 @@ Wazuh or chat service.
 | 3 | Bundler for the frontend | **Approved:** esbuild as a dev dependency ([ADR-0001](adr/0001-full-stack-technology.md)) | Phase 1 |
 | 4 | Identity provider for sign-in | **Approved:** Microsoft Entra ID via OIDC; Keycloak for local development ([ADR-0008](adr/0008-azure-container-apps-entra-id-and-ci.md)) | Phase 3 |
 | 5 | Hosting | **Approved:** Azure Container Apps, one staging and one production environment ([ADR-0008](adr/0008-azure-container-apps-entra-id-and-ci.md)) | Phase 6 |
-| 6 | Evidence file storage | S3-compatible object storage | Phase 4 |
+| 6 | Evidence file storage | **Approved:** Azure Blob Storage, 25 MB per file ([ADR-0011](adr/0011-evidence-files-in-blob-storage.md)) | Phase 4 |
 | 7 | Retention periods (incidents, audit, analyst metrics) | Set with the data protection officer. **Open:** the clean-up job is built and deletes nothing until the periods are set (`RETENTION_*_DAYS`, ADR-0007) | Before real data |
 | 8 | Whether and when to connect Wazuh | Not before phase 6 is complete | Phase 7 |
 | 9 | Who reviews security before real data | A named reviewer outside the build team | Phase 6 |

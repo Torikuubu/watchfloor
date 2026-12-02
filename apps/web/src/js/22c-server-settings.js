@@ -199,3 +199,45 @@ async function changePerson(id, change){
   peopleRedraw();
   return true;
 }
+
+/* ---------- Evidence files (ADR-0011): attached in API mode when the server has storage for them */
+const EVIDENCE_FILES = SERVER_SETTINGS && !!(BOOT.workspace && BOOT.workspace.features && BOOT.workspace.features.evidenceFiles);
+const EVIDENCE_MAX_BYTES = 25 * 1024 * 1024;
+const fmtBytes = n => n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
+const evidenceFileUrl = (i, evId) => `/api/v1/incidents/${encodeURIComponent(i.id)}/evidence/${encodeURIComponent(evId)}/file`;
+// Sends the file as it is; the server records its size and SHA-256. Resolves true when attached.
+async function attachEvidenceFile(i, evId, file){
+  if (!file || !file.size){ toast('Nothing attached', 'The file is empty.', 'var(--crit)'); return false; }
+  if (file.size > EVIDENCE_MAX_BYTES){ toast('File too large', `Files can be up to 25 MB; this one is ${fmtBytes(file.size)}. Keep it in your evidence store and record where it is.`, 'var(--crit)'); return false; }
+  toast('Attaching the file', `${file.name} (${fmtBytes(file.size)})`, 'var(--accent)');
+  let r;
+  try { r = await fetch(evidenceFileUrl(i, evId), {method:'POST', credentials:'same-origin', body:file,
+    headers:{accept:'application/json', 'content-type':'application/octet-stream', 'x-file-name':encodeURIComponent(file.name)}}); }
+  catch(e){ toast('File not attached', 'The Watchfloor API could not be reached.', 'var(--crit)'); return false; }
+  if (!r.ok){ await apiTrouble(r); return false; }
+  applyServerIncident(await r.json());
+  toast('File attached', `${file.name}: its size and SHA-256 are recorded`, 'var(--st-available)');
+  return true;
+}
+// Always saved as a download: evidence can be malware, so it is never opened in the page
+async function downloadEvidenceFile(i, e){
+  if (!e || !e.file) return false;
+  let r;
+  try { r = await fetch(evidenceFileUrl(i, e.id), {credentials:'same-origin'}); }
+  catch(err){ toast('Download failed', 'The Watchfloor API could not be reached.', 'var(--crit)'); return false; }
+  if (!r.ok){ await apiTrouble(r); return false; }
+  const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+  a.href = url; a.download = e.file.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
+}
+// The file part of one evidence record: its record and a download, or a way to attach one
+function evidenceFileHtml(i, e, cU){
+  if (e.file) return `<div class="ev-m ev-file">File <b>${esc(e.file.name)}</b> · ${fmtBytes(e.file.size)} · attached by ${esc(e.file.by || 'unknown')}${e.file.t ? ` ${whenTxt(e.file.t)}` : ''}
+    <div class="mono ev-hash" title="SHA-256 of the file as attached">SHA-256 ${esc(e.file.sha256)}</div>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px"><button class="btn sm" data-ev-download="${esc(e.id)}">Download</button>
+    <span class="muted" style="font-size:12px">Saved as a download, never opened here. Treat it as possibly malicious: open it only in an isolated analysis environment.</span></div></div>`;
+  if (!EVIDENCE_FILES || !cU || !isOpen(i)) return '';
+  return `<div class="ev-m" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn sm" data-ev-attach="${esc(e.id)}">Attach file</button>
+    <input type="file" hidden data-ev-file="${esc(e.id)}" aria-label="File for ${esc(e.name)}"><span class="muted" style="font-size:12px">up to 25 MB; it cannot be replaced once attached</span></div>`;
+}

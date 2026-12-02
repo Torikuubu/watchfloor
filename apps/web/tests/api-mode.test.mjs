@@ -537,3 +537,59 @@ test('past incidents owned by the off-shift crews keep their owner for Analytics
   assert.equal(inc.owner, 'xa1');
   assert.equal(wf('anRecords')().find(r => r.id === 'INC-90002').owner, 'xa1');
 });
+
+/* ---------- Evidence files (ADR-0011) */
+const withFiles = () => {
+  const ws = workspace();
+  ws.features = {evidenceFiles:true};
+  ws.incidents[0] = {...ws.incidents[0], evidence:[
+    {id:'INC-90001-e1', name:'Proxy log', kind:'Log export', detail:'', description:'', by:'Ama Owusu', t:iso(now - 60e3), collectedAt:null, source:'', entity:null, hash:null,
+      file:{name:'proxy.log', size:2048, sha256:'a'.repeat(64), uploadedBy:'Ama Owusu', uploadedAt:iso(now - 30e3)}},
+    {id:'INC-90001-e2', name:'Mail', kind:'Email', detail:'', description:'', by:'Ama Owusu', t:iso(now - 60e3), collectedAt:null, source:'', entity:null, hash:null, file:null}]};
+  return ws;
+};
+
+test('evidence shows its file record with a download, or a way to attach one', () => {
+  const wf = load({boot:{mode:'api', workspace:withFiles(), me:{username:'admin.dev', name:'Ada Admin', role:{id:'admin', name:'Administrator'}, permissions:['incidents.view', 'incidents.update']}}});
+  const i = wf('incidents').find(x => x.id === 'INC-90001');
+  assert.deepEqual(plain(i.evidence[0].file), {name:'proxy.log', size:2048, sha256:'a'.repeat(64), by:'Ama Owusu', t:now - 30e3});
+  const html = wf('caseEvidenceHtml')(i, true);
+  assert.match(html, /data-ev-download="INC-90001-e1"/);
+  assert.match(html, /SHA-256 a{64}/);
+  assert.match(html, /possibly malicious/);
+  assert.match(html, /data-ev-attach="INC-90001-e2"/);
+  assert.doesNotMatch(html, /data-ev-attach="INC-90001-e1"/, 'a file is never replaced');
+});
+
+test('without storage on the server, or in the browser build, there is nothing to attach', () => {
+  const ws = withFiles(); ws.features = {evidenceFiles:false};
+  const wf = load({boot:{mode:'api', workspace:ws}});
+  assert.doesNotMatch(wf('caseEvidenceHtml')(wf('incidents').find(x => x.id === 'INC-90001'), true), /data-ev-attach/);
+  const browser = load({});
+  assert.equal(browser('EVIDENCE_FILES'), false);
+});
+
+test('attaching sends the bytes with the file name; the server answer is shown', async () => {
+  const after = {...withFiles().incidents[0], version:7};
+  const {wf, toasts} = withServer(() => reply(201, after));
+  const calls = [];
+  wf('globalThis').fetch = async (url, init) => { calls.push({url, method:init.method, headers:init.headers, body:init.body}); return reply(201, after); };
+  const file = {name:'mail (1).eml', size:12};
+  const ok = await wf('attachEvidenceFile')(wf('incidents').find(x => x.id === 'INC-90001'), 'INC-90001-e2', file);
+  assert.equal(ok, true);
+  assert.equal(calls[0].url, '/api/v1/incidents/INC-90001/evidence/INC-90001-e2/file');
+  assert.equal(calls[0].method, 'POST');
+  assert.equal(calls[0].headers['content-type'], 'application/octet-stream');
+  assert.equal(calls[0].headers['x-file-name'], 'mail%20(1).eml');
+  assert.equal(calls[0].body, file, 'the file itself, unchanged');
+  assert.equal(wf('incidents').find(x => x.id === 'INC-90001').version, 7);
+  assert.match(toasts.at(-1), /File attached/);
+});
+
+test('files over 25 MB are refused before anything is sent', async () => {
+  const {wf, sent, toasts} = withServer(() => reply(201, {}));
+  const ok = await wf('attachEvidenceFile')(wf('incidents')[0], 'x', {name:'disk.img', size:26 * 1024 * 1024});
+  assert.equal(ok, false);
+  assert.equal(sent.length, 0);
+  assert.match(toasts[0], /up to 25 MB/);
+});

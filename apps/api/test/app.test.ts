@@ -23,7 +23,7 @@ function memoryStore(over: Partial<DataStore> = {}): DataStore {
     getIncident: async id => (id === incident.id ? incident : null),
     listAlerts: async () => ({items: [], nextCursor: null}),
     dataSources: async () => [{name: 'Sample data', kind: 'sample', connected: true, description: 'Generated demo data'}],
-    workspace: async () => ({generatedAt: T, incidents: [incident], alerts: [], runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null}, people: [], agents: [], alertHours: [], sources: [{name: 'Sample data', kind: 'sample', connected: true, description: 'd'}]}),
+    workspace: async () => ({generatedAt: T, incidents: [incident], alerts: [], runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null}, people: [], agents: [], alertHours: [], features: {evidenceFiles: false}, sources: [{name: 'Sample data', kind: 'sample', connected: true, description: 'd'}]}),
     ...over,
   };
 }
@@ -106,7 +106,7 @@ describe('workspace', () => {
   });
   it('refuses to send more than the contract limit', async () => {
     const many = Array.from({length: 401}, (_, k) => ({id: k, t: T, level: 3, rule: 1, description: 'x', agent: 'a', ip: '', tactic: '', incident: null, source: 'sample' as const}));
-    const r = await app({workspace: async () => ({generatedAt: T, incidents: [], alerts: many, runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null}, people: [], agents: [], alertHours: [], sources: []})}).inject('/api/v1/workspace');
+    const r = await app({workspace: async () => ({generatedAt: T, incidents: [], alerts: many, runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null}, people: [], agents: [], alertHours: [], features: {evidenceFiles: false}, sources: []})}).inject('/api/v1/workspace');
     expect(r.statusCode).toBe(500);
   });
 });
