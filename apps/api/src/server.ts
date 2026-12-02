@@ -5,7 +5,7 @@ import {auditLog} from './audit.ts';
 import {databaseAuth, ensureRoles, oidcProvider} from './auth.ts';
 import {chatDelivery} from './chat.ts';
 import {incidentCommands} from './commands.ts';
-import {loadConfig} from './config.ts';
+import {loadConfig, retentionPeriods} from './config.ts';
 import {deadlineCheck} from './deadlines.ts';
 import {eventBus} from './events.ts';
 import {PrismaStore} from './db.ts';
@@ -13,6 +13,9 @@ import {shiftHandovers} from './handovers.ts';
 import {startJobs, type JobRunner} from './jobs.ts';
 import {automationRuns} from './runs.ts';
 import {teamSettings} from './settings.ts';
+import {handoverReminder} from './reminders.ts';
+import {dataRetention} from './retention.ts';
+import {nightlyStats} from './stats.ts';
 import {admin} from './users.ts';
 
 const config = loadConfig();
@@ -39,11 +42,16 @@ const runs = automationRuns(db, audit, publish);
 const interrupted = await runs.recoverInterrupted();
 if (interrupted) console.warn(`${interrupted} simulated automation run(s) were interrupted by the last shutdown and are marked failed.`);
 
-// Background jobs (ADR-0007): the deadline check every minute and the Teams/Slack deliveries
-jobs = await startJobs(config.DATABASE_URL, {checkDeadlines: deadlineCheck(db, audit, publish, chat.notify), chat: () => chat});
+// Background jobs (ADR-0007): deadlines every minute, Teams/Slack deliveries, the handover
+// reminder every 5 minutes, statistics every hour and the clean-up once a day
+const stats = nightlyStats(db), retention = dataRetention(db, audit, retentionPeriods(config));
+const periods = Object.entries(retentionPeriods(config)).filter(([, d]) => d);
+console.log(periods.length ? `Clean-up: deletes ${periods.map(([k, d]) => `${k} after ${d} days`).join(', ')}.` : 'Clean-up: no retention periods set (RETENTION_*_DAYS), so nothing is deleted.');
+jobs = await startJobs(config.DATABASE_URL, {checkDeadlines: deadlineCheck(db, audit, publish, chat.notify), chat: () => chat,
+  remindHandover: handoverReminder(db, audit, chat.notify), dailyStats: () => stats.run(), retention: () => retention.run()});
 
 const app = buildApp({store, auth, commands, events, admin: admin(db, audit), runs, handovers: shiftHandovers(db, audit, publish, undefined, chat.notify),
-  settings: teamSettings(db, audit, publish), chat, version: '0.7.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
+  settings: teamSettings(db, audit, publish), chat, stats, retention, version: '0.8.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
 
 const stop = async () => { await app.close(); await jobs?.stop(); await runs.idle(); await db.$disconnect(); process.exit(0); };
 process.on('SIGINT', stop);

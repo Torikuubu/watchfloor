@@ -11,9 +11,29 @@ const SERVER_SETTINGS = API_MODE && !BOOT.error;
 let teamTargetsMeta = {updatedAt:null, updatedBy:null};
 
 const validTargets = t => t && ['sla', 'ack'].every(k => t[k] && Object.keys(SEV_LABEL).every(s => Number.isInteger(t[k][s]) && t[k][s] >= 1 && t[k][s] <= 100000));
+/* Shift times are the team's too: a change time in the team's time zone. This page works in the
+   viewer's own time, so the team's time is turned into the viewer's clock time for today. */
+let teamShifts = null;
+const isTeamTz = tz => { try { new Intl.DateTimeFormat('en', {timeZone:tz}); return true; } catch(e){ return false; } };
+function tzOffsetAt(t, tz){
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone:tz, hourCycle:'h23', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit'})
+    .formatToParts(new Date(t)).filter(x => x.type !== 'literal').map(x => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(t / 1000) * 1000;
+}
+// "HH:MM" in zone tz today, as "HH:MM" on this computer's clock
+function localClockOf(start, tz, ref = Date.now()){
+  const day = new Intl.DateTimeFormat('en-CA', {timeZone:tz, year:'numeric', month:'2-digit', day:'2-digit'}).format(new Date(ref)).split('-').map(Number);
+  const [h, mi] = start.split(':').map(Number), guess = Date.UTC(day[0], day[1] - 1, day[2], h, mi);
+  const t = guess - tzOffsetAt(guess - tzOffsetAt(guess, tz), tz), d = new Date(t);
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
 function applyTeamSettings(s){
   if (!s || !validTargets(s.targets)) return false;
   Object.keys(SEV_LABEL).forEach(sev => { prefs.sla[sev] = s.targets.sla[sev]; prefs.ack[sev] = s.targets.ack[sev]; });
+  if (s.shifts && /^([01]\d|2[0-3]):[0-5]\d$/.test(s.shifts.start) && typeof s.shifts.timeZone === 'string' && isTeamTz(s.shifts.timeZone)){
+    teamShifts = {start:s.shifts.start, timeZone:s.shifts.timeZone};
+    prefs.shiftStart = localClockOf(teamShifts.start, teamShifts.timeZone);
+  }
   teamTargetsMeta = {updatedAt:s.updatedAt ? Date.parse(s.updatedAt) : null, updatedBy:typeof s.updatedBy === 'string' ? s.updatedBy : null};
   return true;
 }
@@ -23,7 +43,7 @@ const jsonFetch = (url, init) => fetch(url, Object.assign({credentials:'same-ori
 // Someone changed the targets: fetch them and redraw
 async function reloadTeamSettings(){
   if (!SERVER_SETTINGS) return;
-  try { const r = await jsonFetch('/api/v1/settings'); if (r.ok && applyTeamSettings(await r.json())){ scheduleRefresh(); if (current === 'preferences' && prefTab === 'sla') renderPrefs(); } } catch(e){}
+  try { const r = await jsonFetch('/api/v1/settings'); if (r.ok && applyTeamSettings(await r.json())){ renderShift(); scheduleRefresh(); if (current === 'preferences' && (prefTab === 'sla' || prefTab === 'general')) renderPrefs(); } } catch(e){}
 }
 // Sends the whole set of targets with one value changed. Resolves true when the server stored it.
 async function saveTeamTargets(kind, sev, minutes){
@@ -62,7 +82,7 @@ function serverChatPane(){
   const ch = chatOverview.channels, log = chatOverview.deliveries;
   return `<div class="card"><div class="card-h"><h2>Channels</h2><span class="muted">set up on the server</span><div class="right"><button class="btn sm" id="chServerTest" ${ch.length ? '' : 'disabled'}>Send test message</button></div></div>
     ${ch.map(c => `<div class="channel"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="prov ${c.provider === 'teams' ? 'teams' : 'slack'}">${c.provider === 'teams' ? 'T' : 'S'}</span><b style="font-weight:600">${esc(c.name)}</b>
-      <span class="muted" style="font-size:12.5px">${c.provider === 'teams' ? 'Microsoft Teams' : 'Slack'} · ${c.events.map(e => esc(CHAT_EVENTS[e] || (e === 'test' ? 'Test messages' : e))).join(', ')}</span></div></div>`).join('')
+      <span class="muted" style="font-size:12.5px">${c.provider === 'teams' ? 'Microsoft Teams' : 'Slack'} · ${c.events.map(e => esc(CHAT_EVENTS[e] || ({test:'Test messages', reminder:'Handover reminders'}[e] || e))).join(', ')}</span></div></div>`).join('')
       || `<div class="card-b"><div class="empty">No channels are set up, so the server sends nothing.</div></div>`}</div>
     <div class="card"><div class="card-h"><h2>Delivery log</h2><span class="muted">newest first</span></div><div class="card-b" style="max-height:360px;overflow:auto">
       ${log.map(d => { const [label, c] = DELIVERY_STATE[d.state] || ['', 'var(--muted)']; return `<div class="log-item" style="--c:${c}"><i></i><span style="flex:1;min-width:0"><b style="font-weight:600">${esc(d.title)}</b><br><span class="muted">${d.provider === 'teams' ? 'Teams' : 'Slack'} · ${esc(d.channel)} · ${label}${d.status ? ` (HTTP ${d.status})` : ''}</span></span><span class="mono muted" style="font-size:11px">${fmtClock(Date.parse(d.t))}</span></div>`; }).join('') || '<div class="empty">Nothing sent yet.</div>'}</div></div>
@@ -80,4 +100,69 @@ function bindServerChatPane(v){
     renderPrefs();
     setTimeout(loadChatOverview, 4000);
   });
+}
+
+/* ---------- Shift times (Preferences → General) */
+function teamShiftsField(){
+  const s = teamShifts || {start:'14:00', timeZone:'UTC'}, dis = can('settings.sla') ? '' : 'disabled';
+  const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input class="input" id="pTeamStart" type="time" value="${esc(s.start)}" style="width:120px" aria-label="Team shift change time" ${dis}>
+    <input class="input" id="pTeamTz" value="${esc(s.timeZone)}" list="pTeamTzList" maxlength="64" style="width:200px" aria-label="Team time zone" ${dis}>
+    <datalist id="pTeamTzList">${zones.map(z => `<option value="${esc(z)}">`).join('')}</datalist></div>
+    <div class="muted" style="font-size:12px;margin-top:4px">Team-wide. On this computer that is ${esc(prefs.shiftStart)}. The server reminds the shift 30 minutes before it ends if no handover is signed.</div>`;
+}
+function bindTeamShifts(v){
+  const st = $('#pTeamStart', v), tz = $('#pTeamTz', v); if (!st || !tz) return;
+  const save = async () => {
+    const start = st.value, timeZone = tz.value.trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !isTeamTz(timeZone)){ toast('Not saved', 'Use a time like 14:00 and a time zone such as Africa/Accra or UTC.', 'var(--crit)'); return; }
+    if (teamShifts && start === teamShifts.start && timeZone === teamShifts.timeZone) return;
+    let r;
+    try { r = await jsonFetch('/api/v1/settings/shifts', {method:'POST', body:JSON.stringify({start, timeZone})}); }
+    catch(e){ toast('Shift times not saved', 'The Watchfloor API could not be reached.', 'var(--crit)'); return; }
+    if (!r.ok){ await apiTrouble(r); if (teamShifts){ st.value = teamShifts.start; tz.value = teamShifts.timeZone; } return; }
+    applyTeamSettings(await r.json());
+    toast('Saved for the whole team', `Shifts change at ${start} (${timeZone})`, 'var(--st-available)');
+    renderShift(); renderPrefs(); scheduleRefresh();
+  };
+  st.addEventListener('change', save); tz.addEventListener('change', save);
+}
+
+/* ---------- Nightly statistics (Analytics → Operations) */
+let serverStats = null, serverStatsError = '';
+async function loadServerStats(){
+  try { const r = await jsonFetch('/api/v1/stats/daily'); if (r.ok) serverStats = await r.json(); else serverStatsError = `The server answered ${r.status}.`; }
+  catch(e){ serverStatsError = 'The Watchfloor API could not be reached.'; }
+  if (current === 'analytics') renderAnalytics();
+}
+function serverStatsCard(){
+  if (!SERVER_SETTINGS) return '';
+  if (!serverStats){ if (!serverStatsError) loadServerStats(); return `<div class="card span-12"><div class="card-h"><h2>Daily figures from the server</h2></div><div class="card-b muted">${serverStatsError ? esc(serverStatsError) : 'Loading…'}</div></div>`; }
+  const m = x => x === null ? '—' : fmtDur(x * MIN).trim();
+  const rows = serverStats.items.slice(0, 14);
+  return `<div class="card span-12"><div class="card-h"><h2>Daily figures from the server</h2><span class="muted">finished days · ${esc(serverStats.timeZone)} · worked out every night from the stored incidents</span></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Day</th><th class="num">Opened</th><th class="num">Closed</th><th class="num">Time to pick up</th><th class="num">Time to resolve</th><th class="num">Missed pick-up</th><th class="num">Missed resolve</th><th class="num">Handovers</th></tr></thead>
+    <tbody>${rows.map(d => `<tr><td class="mono">${esc(d.day)}</td><td class="num">${d.opened}</td><td class="num">${d.closed}</td><td class="num">${m(d.ackMedianMinutes)}</td><td class="num">${m(d.resolveMedianMinutes)}</td><td class="num">${d.ackMissed}</td><td class="num">${d.resolveMissed}</td><td class="num">${d.handovers}</td></tr>`).join('')
+      || '<tr><td colspan="8"><div class="empty">No finished days yet. The server stores each day once it is over.</div></td></tr>'}</tbody></table></div>
+    <div class="card-b muted" style="font-size:12px">Times are medians. The charts below still use this page's sample history.</div></div>`;
+}
+
+/* ---------- Clean-up report (Preferences → Data & storage, administrators) */
+let retentionReport = null, retentionError = '';
+async function loadRetention(){
+  try { const r = await jsonFetch('/api/v1/retention'); if (r.ok) retentionReport = await r.json(); else retentionError = `The server answered ${r.status}.`; }
+  catch(e){ retentionError = 'The Watchfloor API could not be reached.'; }
+  if (current === 'preferences' && prefTab === 'data') renderPrefs();
+}
+function retentionCard(){
+  if (!SERVER_SETTINGS || !can('admin.users')) return '';
+  if (!retentionReport){ if (!retentionError) loadRetention(); return `<div class="card"><div class="card-h"><h2>Keeping and deleting data on the server</h2></div><div class="card-b muted">${retentionError ? esc(retentionError) : 'Loading…'}</div></div>`; }
+  const n = x => x.toLocaleString();
+  return `<div class="card"><div class="card-h"><h2>Keeping and deleting data on the server</h2><span class="muted">checked once a day</span></div>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Data</th><th>Kept for</th><th class="num">Older than 30 days</th><th class="num">90 days</th><th class="num">1 year</th><th>Last run</th></tr></thead>
+    <tbody>${retentionReport.categories.map(c => `<tr><td>${esc(c.label)}</td><td>${c.periodDays ? `${c.periodDays} days` : '<b style="font-weight:600">Kept</b> (no period set)'}</td>
+      <td class="num">${n(c.olderThan.d30)}</td><td class="num">${n(c.olderThan.d90)}</td><td class="num">${n(c.olderThan.d365)}</td>
+      <td class="muted">${c.lastRun ? `${new Date(Date.parse(c.lastRun.at)).toLocaleDateString()} · ${c.lastRun.deleted} deleted` : 'not yet'}</td></tr>`).join('')}
+      <tr><td>Audit log</td><td><b style="font-weight:600">Always kept</b></td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="muted">never deleted</td></tr></tbody></table></div>
+    <div class="card-b muted" style="font-size:12px">Nothing is deleted until a period is set in the server's environment (RETENTION_*_DAYS). The counts show how much each period would remove, to help agree the periods with your data protection officer.</div></div>`;
 }

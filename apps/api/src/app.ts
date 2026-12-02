@@ -7,13 +7,15 @@ import cookie from '@fastify/cookie';
 import {z} from 'zod';
 import {AlertId, AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
   IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, RUN_STATES, AutomationRun, RunDecision, RunId, RunList, RunRequest,
-  SignOutResult, UserChange, UserList, UserRecord, Workspace, Handover, HandoverList, SignHandover, TeamSettings, TeamTargets, ChatOverview, type Permission} from '@watchfloor/contracts';
+  SignOutResult, UserChange, UserList, UserRecord, Workspace, Handover, HandoverList, SignHandover, TeamSettings, TeamTargets, TeamShifts, ChatOverview, DailyStatList, RetentionReport, type Permission} from '@watchfloor/contracts';
 import {CommandError, type Commands} from './commands.ts';
 import {AdminError, type Admin} from './users.ts';
 import {RunError, type Runs} from './runs.ts';
 import {HandoverError, type Handovers} from './handovers.ts';
 import type {Settings} from './settings.ts';
 import type {Chat} from './chat.ts';
+import type {NightlyStats} from './stats.ts';
+import type {DataRetention} from './retention.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
 import {safeReturnTo, type Auth, type Principal, type RequestMeta} from './auth.ts';
@@ -45,12 +47,14 @@ export interface AppOptions {
   handovers?: Handovers;  // shift handovers (ADR-0006)
   settings?: Settings;    // team settings: response targets (ADR-0007)
   chat?: Chat;            // Teams/Slack delivery (ADR-0007)
+  stats?: NightlyStats;   // nightly statistics (ADR-0007)
+  retention?: DataRetention; // the clean-up report (ADR-0007)
   logLevel?: string;
 }
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
     bodyLimit: 64 * 1024,
@@ -261,7 +265,15 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
       const body = parse(TeamTargets, req.body, reply); if (!body) return reply;
       return TeamSettings.parse(await settings.setTargets(body, req.principal!, meta(req)));
     });
+    app.post('/api/v1/settings/shifts', {preHandler: [sameOrigin, can('settings.sla')]}, async (req, reply) => {
+      const body = parse(TeamShifts, req.body, reply); if (!body) return reply;
+      return TeamSettings.parse(await settings.setShifts(body, req.principal!, meta(req)));
+    });
   }
+
+  /* ---------- Nightly statistics and the clean-up report (ADR-0007, part 2) */
+  if (stats) app.get('/api/v1/stats/daily', {preHandler: can('analytics.view')}, async () => DailyStatList.parse(await stats.list()));
+  if (retention) app.get('/api/v1/retention', {preHandler: can('admin.users')}, async () => RetentionReport.parse(await retention.report()));
 
   /* ---------- Teams/Slack delivery (ADR-0007): channels without their addresses, the delivery log, a test message */
   if (chat) {

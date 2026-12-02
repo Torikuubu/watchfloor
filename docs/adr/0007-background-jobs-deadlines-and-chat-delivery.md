@@ -55,10 +55,30 @@ entry or a message, so a restart does not flood the channels.
   addresses) and the delivery log.
 - In API mode the browser no longer simulates deliveries; the browser build still does.
 
-**Still to come in phase 5** (part 2, same ADR): handover reminders at the end of each
-shift (needs the shift times to become team-wide too), nightly statistics, and the
-clean-up job, which will report what it would delete and delete nothing until retention
-periods are set in the environment.
+### Part 2 (added 2026-12-02, same decision-maker)
+
+**Shift times are team-wide**: a change time and an IANA time zone (`TeamSetting` key
+`shifts`, default 14:00 UTC), changed by people with `settings.sla`
+(`POST /api/v1/settings/shifts`, audited). The server works in the team's zone whatever
+zone it runs in; the web app shows the team's change time on the viewer's own clock.
+
+**Handover reminder**, checked every 5 minutes: in the last 30 minutes of a shift, if no
+handover was signed since the shift started, the channels that take `reminder` messages
+are told once (`ShiftReminder`, one row per shift, so several instances remind once).
+
+**Nightly statistics**, run every hour: each of the last 14 finished days in the team's
+zone gets one `DailyStat` row the first time the job sees it (incidents opened and closed,
+median time to pick up and to resolve, targets missed, handovers signed). A finished day's
+figures do not change, so they are computed once and survive later clean-up.
+`GET /api/v1/stats/daily` (`analytics.view`); Analytics shows them in API mode.
+
+**Clean-up**, once a day: per category (ended sessions, closed incidents with everything
+attached, alerts never promoted, signed handovers, the Teams/Slack delivery log) a period
+in days can be set in the environment (`RETENTION_*_DAYS`). **With no period nothing is
+deleted**, which is how it ships. Each run is recorded (`RetentionRun`); deletions are
+audited with counts. `GET /api/v1/retention` (`admin.users`) shows, per category, the
+period and how much data is older than 30, 90 and 365 days, so the periods can be agreed
+with the data protection officer. **The audit log is never deleted.**
 
 ## Consequences
 

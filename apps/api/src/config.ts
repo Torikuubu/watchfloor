@@ -26,6 +26,8 @@ const ChatChannelConfig = z.object({
 }).strict().refine(c => webhookAllowed(c.provider, c.url), {message: 'the webhook must be an https address on the provider\'s own hosts', path: ['url']});
 export type ChatChannelConfig = z.infer<typeof ChatChannelConfig>;
 
+const RetentionDays = z.preprocess(v => (v === '' ? undefined : v), z.coerce.number().int().min(1).max(3650).optional());
+
 const Env = z.object({
   DATABASE_URL: z.string().url().refine(u => u.startsWith('postgresql://') || u.startsWith('postgres://'), 'must be a postgresql:// URL'),
   API_HOST: z.string().default('127.0.0.1').refine(h => LOOPBACK.includes(h),
@@ -46,6 +48,14 @@ const Env = z.object({
   SESSION_MAX_HOURS: z.coerce.number().int().min(1).max(72).default(12),
   // The provider username that becomes administrator at sign-in while no active administrator exists
   BOOTSTRAP_ADMIN_USERNAME: z.string().min(1).optional(),
+
+  // Data retention (ADR-0007): days to keep each kind of data. Unset: kept, nothing is deleted.
+  // Agree the periods with the data protection officer before setting them.
+  RETENTION_SESSIONS_DAYS: RetentionDays,
+  RETENTION_CLOSED_INCIDENTS_DAYS: RetentionDays,
+  RETENTION_ALERTS_DAYS: RetentionDays,
+  RETENTION_HANDOVERS_DAYS: RetentionDays,
+  RETENTION_CHAT_DELIVERIES_DAYS: RetentionDays,
 
   // Teams/Slack channels (ADR-0007), as JSON. Unset: nothing is sent. Webhook addresses are secrets.
   CHAT_WEBHOOKS: z.string().optional().transform((s, ctx) => {
@@ -69,3 +79,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   return r.data;
 }
+
+// The retention periods by category (undefined: keep everything)
+export const retentionPeriods = (c: Config) => ({sessions: c.RETENTION_SESSIONS_DAYS, closedIncidents: c.RETENTION_CLOSED_INCIDENTS_DAYS,
+  alerts: c.RETENTION_ALERTS_DAYS, handovers: c.RETENTION_HANDOVERS_DAYS, chatDeliveries: c.RETENTION_CHAT_DELIVERIES_DAYS});

@@ -1,6 +1,6 @@
 /* Sign-in routes and permissions, with a fake provider and in-memory data. */
 import {describe, expect, it} from 'vitest';
-import {DEFAULT_ROLES, DEFAULT_TARGETS, type Permission} from '@watchfloor/contracts';
+import {DEFAULT_ROLES, DEFAULT_SHIFTS, DEFAULT_TARGETS, type Permission} from '@watchfloor/contracts';
 import {buildApp, ROUTE_PERMISSIONS, SESSION_COOKIE, STATE_COOKIE} from '../src/app.ts';
 import {safeReturnTo} from '../src/auth.ts';
 import {loadConfig} from '../src/config.ts';
@@ -15,7 +15,7 @@ const store: DataStore = {
   getIncident: async () => null,
   listAlerts: async () => ({items: [], nextCursor: null}),
   dataSources: async () => [],
-  workspace: async () => ({generatedAt: T, incidents: [], alerts: [], runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, updatedAt: null, updatedBy: null}, sources: []}),
+  workspace: async () => ({generatedAt: T, incidents: [], alerts: [], runs: [], handovers: [], settings: {targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null}, sources: []}),
 };
 const build = (auth = fakeAuth()) => buildApp({store, auth, version: 't', appOrigin: ORIGIN, logLevel: 'silent'});
 const as = (cookie?: string) => (cookie ? {cookies: {[SESSION_COOKIE]: cookie}} : {});

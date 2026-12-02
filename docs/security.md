@@ -108,7 +108,13 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   10 seconds. Messages carry incident IDs, titles and priorities, never notes or evidence.
   Seeing the channels and the delivery log, and sending a test, need `settings.integrations`.
 - **Background jobs** run in the API process on pg-boss (schema `pgboss`). The deadline
-  check writes as "Watchfloor", and its timeline entries and audit events say so.
+  check and the handover reminder write as "Watchfloor", and their timeline entries and
+  audit events say so.
+- **Data retention** ([ADR-0007](adr/0007-background-jobs-deadlines-and-chat-delivery.md)): a daily
+  clean-up deletes a kind of data only when its period is set (`RETENTION_*_DAYS`); none is
+  set by default, so nothing is deleted (tested). Deletions are audited with counts; the
+  audit log itself is never deleted. Administrators see what each period would remove
+  before choosing one. Agree the periods with the data protection officer first.
 - **Live updates** (`GET /api/v1/events`, server-sent events) need `incidents.view`
   and carry only IDs, versions and states, never content. The session is re-checked every 30 seconds
   without counting as activity, so an open tab does not keep a session alive.

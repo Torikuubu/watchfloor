@@ -468,3 +468,36 @@ model ChatDelivery {
 
   @@index([t])
 }
+
+/* ---------- Background jobs, part 2 (ADR-0007) */
+// One handover reminder per shift, so several API instances remind once
+model ShiftReminder {
+  shiftStart DateTime @id
+  sentAt     DateTime
+  openCount  Int
+}
+
+// Figures for one finished day in the team's time zone, computed once
+model DailyStat {
+  day                  String   @id // YYYY-MM-DD
+  timeZone             String
+  opened               Int
+  closed               Int
+  ackMedianMinutes     Float?
+  resolveMedianMinutes Float?
+  ackMissed            Int
+  resolveMissed        Int
+  handovers            Int
+  computedAt           DateTime
+}
+
+// What each clean-up run did, per category (periodDays null: no period set, nothing deleted)
+model RetentionRun {
+  id         Int      @id @default(autoincrement())
+  at         DateTime
+  category   String
+  periodDays Int?
+  deleted    Int
+
+  @@index([category, at])
+}

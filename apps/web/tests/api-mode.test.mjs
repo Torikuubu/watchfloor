@@ -259,6 +259,20 @@ test('when the team\'s targets change, the page fetches them', async () => {
   assert.equal(wf('prefs').sla.critical, 20);
 });
 
+test('in API mode the shift times are the team\'s, shown in this computer\'s time', () => {
+  const ws = workspace();
+  ws.settings.shifts = {start:'14:00', timeZone:'Asia/Kolkata'};
+  const wf = load({boot:{mode:'api', workspace:ws}});
+  // 14:00 in Kolkata (UTC+5:30) is 08:30 UTC; the page shows it in this computer's own zone
+  const d = new Date(); d.setUTCHours(8, 30, 0, 0);
+  const local = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  assert.equal(wf('prefs').shiftStart, local);
+  assert.deepEqual(plain(wf('teamShifts')), {start:'14:00', timeZone:'Asia/Kolkata'});
+  // an invalid zone from the server is ignored
+  assert.equal(wf('applyTeamSettings')({...ws.settings, shifts:{start:'14:00', timeZone:'Mars/Base'}}), true);
+  assert.equal(wf('teamShifts').timeZone, 'Asia/Kolkata');
+});
+
 test('browser mode keeps personal targets and simulated deliveries', () => {
   const wf = load({});
   assert.equal(wf('SERVER_SETTINGS'), false);

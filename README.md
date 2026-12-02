@@ -64,12 +64,12 @@ self-contained browser build.
 Sign-in: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`. Endpoints (all `GET`, under
 `/api/v1`, signed in unless noted): `health` (public), `me`, `data-sources`, `workspace`,
 `incidents` (`?open=true&severity=critical,high&status=…&limit=…&cursor=…`),
-`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `runs` (`?state=pending`), `handovers`, `settings`, `chat` (Teams/Slack channels and delivery log), `events` (live updates). Writes (same origin only):
+`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `runs` (`?state=pending`), `handovers`, `settings`, `chat` (Teams/Slack channels and delivery log), `stats/daily`, `retention` (clean-up report), `events` (live updates). Writes (same origin only):
 `POST /api/v1/incidents` and `POST /api/v1/incidents/:id/commands` ([ADR-0003](docs/adr/0003-incident-commands-locking-live-updates.md));
 `POST /api/v1/incidents/:id/runs` and `POST /api/v1/runs/:id/decision` ([ADR-0004](docs/adr/0004-automation-runs-and-approvals-on-the-server.md));
 `POST /api/v1/alerts/:id/promote` ([ADR-0005](docs/adr/0005-alert-promotion-on-the-server.md));
 `POST /api/v1/handovers` ([ADR-0006](docs/adr/0006-shift-handovers-on-the-server.md));
-`POST /api/v1/settings/targets` and `POST /api/v1/chat/test` ([ADR-0007](docs/adr/0007-background-jobs-deadlines-and-chat-delivery.md)). Request and response
+`POST /api/v1/settings/targets`, `POST /api/v1/settings/shifts` and `POST /api/v1/chat/test` ([ADR-0007](docs/adr/0007-background-jobs-deadlines-and-chat-delivery.md)). Request and response
 shapes are in `packages/contracts`.
 
 `dist/index.html` is a single self-contained page. Open it directly or host it on

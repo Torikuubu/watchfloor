@@ -62,7 +62,7 @@ function anOps(recs, w){
       {title:'By severity', head:['Severity', 'Opened', 'Previous period'], rows:sevRows.map(r => [r.label, r.value, r.prev ?? ''])},
       {title:'By category', head:['Category', 'Opened'], rows:catRows.map(r => [r.label, r.value])},
       {title:'Open backlog by age', head:['Age', 'Open'], rows:ageRows.map(r => [r.label, r.value])}]};
-  return `
+  return `${serverStatsCard()}
     <div class="kpis an-kpis">
       ${anKpi('Opened', cur.opened, AN_RANGES[anFilter.range].toLowerCase(), anDelta(cur.opened, prev && prev.opened, w, null))}
       ${anKpi('Resolved', cur.resolved, `${cur.lateResolved} after target`, anDelta(cur.resolved, prev && prev.resolved, w))}

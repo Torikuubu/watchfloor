@@ -18,7 +18,7 @@ export const RETRY_LIMIT = 4;
 
 const slackEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const LABEL: Record<ChatEvent, string> = {critical: 'New critical incident', high: 'New high incident', help: 'Help requested', breach: 'Response target missed',
-  handover: 'Handover signed', test: 'Test message'};
+  handover: 'Handover signed', reminder: 'Handover reminder', test: 'Test message'};
 
 export function message(provider: 'teams' | 'slack', d: {event: ChatEvent; title: string; body: string; incidentId: string | null}, appOrigin: string) {
   const link = `${appOrigin}/#incidents`;

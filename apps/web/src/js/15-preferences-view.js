@@ -16,7 +16,7 @@ function renderPrefs(){
     </div>
     <div class="card">
       ${set('Shift name','Shown in the header and on the video wall.', `<input class="input" id="pShift" maxlength="40" value="${esc(prefs.shiftName)}">`, 'pShift')}
-      ${set('Shift change time', `Shifts last 8 hours and change at this time, and every 8 hours after it. Right now: ${esc(prefs.shiftName)} ${shiftWindow('B')}.`, `<input class="input" id="pStart" type="time" value="${prefs.shiftStart}" style="width:140px" aria-label="Shift change time">`)}
+      ${set('Shift change time', `Shifts last 8 hours and change at this time, and every 8 hours after it. Right now: ${esc(prefs.shiftName)} ${shiftWindow('B')}.`, SERVER_SETTINGS ? teamShiftsField() : `<input class="input" id="pStart" type="time" value="${prefs.shiftStart}" style="width:140px" aria-label="Shift change time">`)}
       ${set('Analyst capacity','Open incidents per analyst before their workload shows as full.', `<input class="input" type="number" min="1" max="12" id="pCap" value="${prefs.capacity}">`, 'pCap')}
     </div>`,
     sla: `<div class="card"><div class="card-h"><h2>Time to resolve</h2><span class="muted">minutes · drives SLA bars and red desk lights</span></div>
@@ -51,7 +51,7 @@ function renderPrefs(){
     </div>
     <div class="note">Passwords and tokens are never stored in the browser. In a real build, a small backend holds the Wazuh credentials and the dashboard talks only to that backend.</div>`,
     chat: prefTab === 'chat' ? (SERVER_SETTINGS ? serverChatPane() : chatPane()) : '',
-    data: dataPane(set) + `<div class="card">
+    data: retentionCard() + dataPane(set) + `<div class="card">
       ${set('Copy incidents as JSON','Copies every incident to your clipboard.', `<button class="btn" id="pCopy">Copy JSON</button>`)}
       ${set('Reset preferences','Restore every setting on this page to its default.', `<button class="btn danger" id="pResetPrefs">Reset preferences</button>`)}
     </div><textarea class="input" id="pCopyFallback" hidden style="min-height:160px;font-family:var(--font-mono);font-size:12px"></textarea>`,
@@ -69,7 +69,7 @@ function renderPrefs(){
   if ($('#pFloorMode', v)) $('#pFloorMode').value = prefs.floorMode;
   bind('pTheme','theme', applyTheme); bind('pDensity','density', applyDensity); bind('pH24','h24');
   bind('pLive','live', restartLive); bind('pInterval','liveInterval', restartLive);
-  bind('pShift','shiftName', renderShift); bind('pStart','shiftStart', renderShift); bind('pEnd','shiftEnd', renderShift); bind('pCap','capacity');
+  bind('pShift','shiftName', renderShift); if (SERVER_SETTINGS) bindTeamShifts(v); else bind('pStart','shiftStart', renderShift); bind('pEnd','shiftEnd', renderShift); bind('pCap','capacity');
   bind('pFloorMode','floorMode'); bind('pLabels','labels'); bind('pPulse','pulse'); bind('pAuto','autoRotate'); bind('pShadows','shadows', applyShadows);
   bind('pNCrit','notifyCritical'); bind('pNHelp','notifyHelp'); bind('pNAssign','notifyAssign'); bind('pNResolve','notifyResolve');
   bind('pApi','wazuhApi'); bind('pIdx','indexer'); bind('pUser','apiUser'); bind('pTls','verifyTls');

@@ -8,7 +8,7 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 import {PostgreSqlContainer, type StartedPostgreSqlContainer} from '@testcontainers/postgresql';
 import {PrismaClient} from '@prisma/client';
 import type {FastifyInstance} from 'fastify';
-import {DEFAULT_TARGETS} from '@watchfloor/contracts';
+import {DEFAULT_SHIFTS, DEFAULT_TARGETS} from '@watchfloor/contracts';
 import {buildApp, SESSION_COOKIE} from '../src/app.ts';
 import {auditLog, verifyAuditChain} from '../src/audit.ts';
 import {chatDelivery, message, type Chat, type Post} from '../src/chat.ts';
@@ -19,6 +19,10 @@ import {ANNOUNCE_WITHIN_MS, deadlineCheck} from '../src/deadlines.ts';
 import {shiftHandovers} from '../src/handovers.ts';
 import {startJobs, type JobRunner} from '../src/jobs.ts';
 import {teamSettings} from '../src/settings.ts';
+import {handoverReminder} from '../src/reminders.ts';
+import {dataRetention} from '../src/retention.ts';
+import {nightlyStats, computeDay} from '../src/stats.ts';
+import {dayIn, nextDay} from '../src/zoned.ts';
 import {seed} from '../prisma/seed.ts';
 import {fakeAuth} from './fake-auth.ts';
 
@@ -26,7 +30,7 @@ const API_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ORIGIN = 'http://127.0.0.1:5173';
 const CHANNELS: ChatChannelConfig[] = [
   {name: 'SOC critical', provider: 'teams', url: 'https://contoso.webhook.office.com/webhookb2/SECRET-TEAMS', events: ['critical', 'help', 'breach', 'test']},
-  {name: '#soc-shift', provider: 'slack', url: 'https://hooks.slack.com/services/SECRET-SLACK', events: ['handover', 'breach', 'test']},
+  {name: '#soc-shift', provider: 'slack', url: 'https://hooks.slack.com/services/SECRET-SLACK', events: ['handover', 'reminder', 'breach', 'test']},
 ];
 let pg: StartedPostgreSqlContainer, db: PrismaClient, app: FastifyInstance, chat: Chat;
 const events: ChangeEvent[] = [], queued: number[] = [], posted: {url: string; body: unknown}[] = [];
@@ -43,6 +47,7 @@ beforeAll(async () => {
   chat = chatDelivery(db, CHANNELS, async id => { queued.push(id); }, ORIGIN, post);
   app = buildApp({store, auth: fakeAuth(), commands: incidentCommands(db, store, audit, publish, undefined, chat.notify),
     handovers: shiftHandovers(db, audit, publish, undefined, chat.notify), settings: teamSettings(db, audit, publish), chat,
+    stats: nightlyStats(db), retention: dataRetention(db, audit, {}),
     version: 'it', appOrigin: ORIGIN, logLevel: 'silent'});
 }, 300_000);
 afterAll(async () => { await app?.close(); await db?.$disconnect(); await pg?.stop(); });
@@ -56,7 +61,7 @@ const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000);
 describe('team response targets', () => {
   it('start as the defaults; everyone signed in can read them; the workspace has them', async () => {
     const r = await as('viewer', 'GET', '/api/v1/settings');
-    expect(r.json()).toEqual({targets: DEFAULT_TARGETS, updatedAt: null, updatedBy: null});
+    expect(r.json()).toEqual({targets: DEFAULT_TARGETS, shifts: DEFAULT_SHIFTS, updatedAt: null, updatedBy: null});
     expect((await new PrismaStore(db).workspace()).settings.targets).toEqual(DEFAULT_TARGETS);
   });
   it('settings.sla changes them; the change is audited with before and after, and announced', async () => {
@@ -216,5 +221,107 @@ describe('audit', () => {
     const rows = await db.auditEvent.findMany({where: {action: {startsWith: 'deadline.'}}});
     expect(JSON.stringify(rows.map(r => [r.target, r.details]))).not.toMatch(/SECRET|Test incident/);
     expect(await verifyAuditChain(db)).toMatchObject({ok: true});
+  });
+});
+
+/* ---------- Part 2: shift times, handover reminders, nightly statistics, clean-up */
+describe('team shift times', () => {
+  it('settings.sla changes the shift start and time zone; bad values are refused', async () => {
+    expect((await as('l2', 'POST', '/api/v1/settings/shifts', {start: '06:00', timeZone: 'Africa/Accra'})).statusCode).toBe(403);
+    for (const bad of [{start: '6am', timeZone: 'UTC'}, {start: '06:00', timeZone: 'Nowhere/Here'}, {start: '06:00'}])
+      expect((await as('admin', 'POST', '/api/v1/settings/shifts', bad)).statusCode).toBe(400);
+    const r = await as('admin', 'POST', '/api/v1/settings/shifts', {start: '06:00', timeZone: 'Africa/Accra'});
+    expect(r.json()).toMatchObject({shifts: {start: '06:00', timeZone: 'Africa/Accra'}, updatedBy: 'Administrator'});
+    const a = await db.auditEvent.findFirstOrThrow({where: {action: 'settings.shifts'}, orderBy: {seq: 'desc'}});
+    expect(a.details).toMatchObject({'before.start': '14:00', 'after.start': '06:00', 'after.timeZone': 'Africa/Accra'});
+    await db.teamSetting.delete({where: {key: 'shifts'}});
+  });
+});
+
+describe('the handover reminder', () => {
+  const remind = () => handoverReminder(db, auditLog(db), chat.notify);
+  // with the default shifts (14:00 UTC), 21:40 UTC is 20 minutes before the 22:00 change
+  const late = new Date('2026-12-05T21:40:00Z'), early = new Date('2026-12-05T18:00:00Z');
+  it('waits until the last 30 minutes of the shift', async () => {
+    expect(await remind()(early)).toBe('not_due');
+  });
+  it('reminds once when nobody has signed a handover, to the channels that take reminders', async () => {
+    const reminderChannels = CHANNELS.filter(c => c.events.includes('reminder')).length;
+    const before = (await deliveries()).length;
+    expect(await remind()(late)).toBe('sent');
+    expect(await remind()(new Date(late.getTime() + 5 * 60_000))).toBe('already_sent');
+    expect((await deliveries()).length).toBe(before + reminderChannels);
+    expect(await db.auditEvent.count({where: {action: 'handover.reminder'}})).toBe(1);
+  });
+  it('does not remind when a handover was signed during the shift', async () => {
+    await db.handover.create({data: {t: new Date('2026-12-06T21:00:00Z'), by: 'Ada', shift: 'Shift B', to: 'Shift C', shiftStart: new Date('2026-12-06T14:00:00Z'),
+      opened: 0, closed: 0, open: 0, breached: 0, help: 0, down: 0}});
+    expect(await remind()(new Date('2026-12-06T21:40:00Z'))).toBe('signed');
+  });
+});
+
+describe('nightly statistics', () => {
+  it('stores each finished day once, never today', async () => {
+    const now = new Date();
+    const stored = await nightlyStats(db).run(now);
+    expect(stored.length).toBe(14);
+    expect(stored).not.toContain(dayIn(now, 'UTC'));
+    expect(await nightlyStats(db).run(now)).toEqual([]);
+    const r = await as('l2', 'GET', '/api/v1/stats/daily');
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({timeZone: 'UTC'});
+    expect(r.json().items[0].day).toBe(stored[0]);
+    expect((await as('norole', 'GET', '/api/v1/stats/daily')).statusCode).toBe(403);
+  });
+  it("counts a day's incidents, response times, misses and handovers", async () => {
+    const day = '2026-11-20', at = (hhmm: string) => new Date(`${day}T${hhmm}:00Z`);
+    const mk = (id: string, created: string, ack: string | null, resolved: string | null) => db.incident.create({data: {id, title: 't', severity: 'high', priority: 'P2',
+      status: resolved ? 'resolved' : 'triage', host: 'h', ip: '', tactic: '', description: '', source: 'sample', createdAt: at(created), updatedAt: at(created),
+      ackAt: ack ? at(ack) : null, resolvedAt: resolved ? at(resolved) : null, users: [], systems: [], completedSteps: []}});
+    await mk('INC-8800001', '08:00', '08:10', '10:00');
+    await mk('INC-8800002', '09:00', '09:30', null);
+    await db.incidentAlarm.create({data: {incidentId: 'INC-8800002', kind: 'resolve', dueAt: at('13:00'), seenAt: at('13:01'), announced: true}});
+    expect(await computeDay(db, day, 'UTC')).toEqual({opened: 2, closed: 1, ackMedianMinutes: 20, resolveMedianMinutes: 120, ackMissed: 0, resolveMissed: 1, handovers: 0});
+    // 10:00 UTC is already midnight of the next day in a zone 14 hours ahead
+    expect(await computeDay(db, nextDay(day), 'Pacific/Kiritimati')).toMatchObject({opened: 0, closed: 1});
+  });
+});
+
+describe('the clean-up job', () => {
+  it('with no periods set it deletes nothing and records that it ran', async () => {
+    const before = await db.incident.count();
+    const r = await dataRetention(db, auditLog(db), {}).run();
+    expect(Object.values(r).every(n => n === 0)).toBe(true);
+    expect(await db.incident.count()).toBe(before);
+    expect(await db.retentionRun.count({where: {periodDays: null}})).toBe(5);
+  });
+  it('reports how much each period would remove, to admins only; the audit log is kept', async () => {
+    expect((await as('l3', 'GET', '/api/v1/retention')).statusCode).toBe(403);
+    const r = (await as('admin', 'GET', '/api/v1/retention')).json();
+    expect(r.auditLog).toBe('kept');
+    expect(r.categories.map((c: {key: string}) => c.key)).toEqual(['sessions', 'closedIncidents', 'alerts', 'handovers', 'chatDeliveries']);
+    const h = r.categories.find((c: {key: string}) => c.key === 'handovers');
+    expect(h).toMatchObject({periodDays: null, lastRun: {deleted: 0}});
+    expect(h.olderThan.d30).toBeGreaterThanOrEqual(0);
+  });
+  it('with a period set it deletes only what is older, and audits the count', async () => {
+    await db.chatDelivery.create({data: {t: new Date(Date.now() - 400 * 24 * 3600_000), channel: 'x', provider: 'slack', event: 'test', title: 'old', body: ''}});
+    const keep = await db.chatDelivery.count({where: {t: {gte: new Date(Date.now() - 365 * 24 * 3600_000)}}});
+    const r = await dataRetention(db, auditLog(db), {chatDeliveries: 365}).run();
+    expect(r.chatDeliveries).toBe(1);
+    expect(await db.chatDelivery.count()).toBe(keep);
+    const a = await db.auditEvent.findFirstOrThrow({where: {action: 'retention.delete'}, orderBy: {seq: 'desc'}});
+    expect(a.details).toEqual({periodDays: 365, deleted: 1});
+    expect(await verifyAuditChain(db)).toMatchObject({ok: true});
+  });
+  it('closed incidents go with everything attached to them; open ones stay', async () => {
+    const t = new Date(Date.now() - 500 * 24 * 3600_000);
+    await db.incident.create({data: {id: 'INC-8800009', title: 'old closed', severity: 'low', priority: 'P4', status: 'resolved', host: 'h', ip: '', tactic: '', description: '',
+      source: 'sample', createdAt: t, updatedAt: t, resolvedAt: t, users: [], systems: [], completedSteps: [], timeline: {create: [{t, text: 'x', by: 'y'}]}}});
+    const open = await db.incident.count({where: {status: {notIn: ['resolved', 'false_positive']}}});
+    await dataRetention(db, auditLog(db), {closedIncidents: 365}).run();
+    expect(await db.incident.findUnique({where: {id: 'INC-8800009'}})).toBeNull();
+    expect(await db.timelineEntry.count({where: {incidentId: 'INC-8800009'}})).toBe(0);
+    expect(await db.incident.count({where: {status: {notIn: ['resolved', 'false_positive']}}})).toBe(open);
   });
 });

@@ -380,12 +380,21 @@ export const TeamTargets = z.object({
 }).strict();
 export type TeamTargets = z.infer<typeof TeamTargets>;
 export const DEFAULT_TARGETS: TeamTargets = {sla: {critical: 60, high: 240, medium: 720, low: 2880}, ack: {critical: 15, high: 30, medium: 120, low: 480}};
-export const TeamSettings = z.object({targets: TeamTargets, updatedAt: Timestamp.nullable(), updatedBy: z.string().nullable()});
+// Shift times (ADR-0007, part 2): three 8-hour shifts change at `start` and every 8 hours after it,
+// in the team's time zone (an IANA name such as "Africa/Accra" or "UTC")
+const isTimeZone = (tz: string) => { try { new Intl.DateTimeFormat('en', {timeZone: tz}); return true; } catch { return false; } };
+export const TeamShifts = z.object({
+  start: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'a time like 14:00'),
+  timeZone: z.string().min(1).max(64).refine(isTimeZone, 'an IANA time zone such as Africa/Accra or UTC'),
+}).strict();
+export type TeamShifts = z.infer<typeof TeamShifts>;
+export const DEFAULT_SHIFTS: TeamShifts = {start: '14:00', timeZone: 'UTC'};
+export const TeamSettings = z.object({targets: TeamTargets, shifts: TeamShifts, updatedAt: Timestamp.nullable(), updatedBy: z.string().nullable()});
 export type TeamSettings = z.infer<typeof TeamSettings>;
 
 /* ---------- Teams/Slack delivery (ADR-0007). Channels are set in the server's environment;
    webhook addresses never leave the server. */
-export const CHAT_EVENTS = ['critical', 'high', 'help', 'breach', 'handover', 'test'] as const;
+export const CHAT_EVENTS = ['critical', 'high', 'help', 'breach', 'handover', 'reminder', 'test'] as const;
 export type ChatEvent = (typeof CHAT_EVENTS)[number];
 export const ChatChannel = z.object({name: z.string(), provider: z.enum(['teams', 'slack']), events: z.array(z.enum(CHAT_EVENTS))});
 export const ChatDelivery = z.object({
@@ -397,6 +406,31 @@ export type ChatDelivery = z.infer<typeof ChatDelivery>;
 // GET /api/v1/chat (settings.integrations)
 export const ChatOverview = z.object({channels: z.array(ChatChannel), deliveries: z.array(ChatDelivery)});
 export type ChatOverview = z.infer<typeof ChatOverview>;
+
+/* ---------- Nightly statistics (ADR-0007, part 2): one row per finished day in the team's time zone.
+   GET /api/v1/stats/daily (analytics.view). Minutes are medians; null when nothing happened. */
+export const DailyStat = z.object({
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  opened: z.number().int().nonnegative(), closed: z.number().int().nonnegative(),
+  ackMedianMinutes: z.number().nonnegative().nullable(), resolveMedianMinutes: z.number().nonnegative().nullable(),
+  ackMissed: z.number().int().nonnegative(), resolveMissed: z.number().int().nonnegative(), handovers: z.number().int().nonnegative(),
+});
+export type DailyStat = z.infer<typeof DailyStat>;
+export const DailyStatList = z.object({timeZone: z.string(), items: z.array(DailyStat)});
+
+/* ---------- Data retention (ADR-0007, part 2). Periods come from the server's environment; with
+   none set nothing is deleted, and this report says how much data each period would remove.
+   GET /api/v1/retention (admin.users). The audit log is never deleted. */
+export const RETENTION_CATEGORIES = ['sessions', 'closedIncidents', 'alerts', 'handovers', 'chatDeliveries'] as const;
+export const RetentionCategory = z.object({
+  key: z.enum(RETENTION_CATEGORIES),
+  label: z.string(),
+  periodDays: z.number().int().positive().nullable(),
+  olderThan: z.object({d30: z.number().int().nonnegative(), d90: z.number().int().nonnegative(), d365: z.number().int().nonnegative()}),
+  lastRun: z.object({at: Timestamp, deleted: z.number().int().nonnegative()}).nullable(),
+});
+export const RetentionReport = z.object({categories: z.array(RetentionCategory), auditLog: z.literal('kept')});
+export type RetentionReport = z.infer<typeof RetentionReport>;
 
 // GET /api/v1/events (server-sent events). Events carry IDs and states only, no content.
 export const ServerEvent = z.discriminatedUnion('type', [
