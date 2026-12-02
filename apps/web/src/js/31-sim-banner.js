@@ -24,7 +24,7 @@ setSimBanner(!store.get('simBannerHidden', false));
   } else {
     const src = (BOOT.workspace.sources || []).map(s => `${s.name} (${s.kind === 'sample' ? 'sample data' : 'live'})`).join(', ') || 'unknown';
     b.textContent = 'Incidents and alerts are stored by the Watchfloor API. ';
-    span.replaceChildren(b, document.createTextNode(`Data source: ${src}. Changes are saved on the server and other people see them live. Agents, people and analytics history still use this page's own sample data, and the live simulation is off.`));
+    span.replaceChildren(b, document.createTextNode(`Data source: ${src}. Everything shown comes from the server, and other people see changes live. The agents and the incident history are sample data until Wazuh is connected, and the live simulation is off.`));
   }
   $('#connTxt').textContent = dataSourceLabel();
 })();

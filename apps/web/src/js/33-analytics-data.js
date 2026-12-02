@@ -32,7 +32,7 @@ function anRecords(){
     const open = isOpen(i), resolvedAt = open ? null : (i.resolvedAt || (i.closure && i.closure.t) || i.updated);
     const et = i.escalatedAt || i.ackAt || i.created;
     return {id:i.id, live:true, title:i.title, sev:i.severity, cat:i.tactic, status:i.status, created:i.created, ackAt:i.ackAt || null, respondAt:i.respondAt || null, resolvedAt,
-      owner:i.assignee || null, closedBy:i.assignee || null, shift:shiftOf(i.created), cx:liveComplexity(i),
+      owner:i.assignee || i.owner || null, closedBy:i.assignee || i.owner || null, shift:shiftOf(i.created), cx:liveComplexity(i),
       esc:i.escalation ? {t:et, from:i.escalatedBy || i.assignee || null, to:i.escalation, shift:shiftOf(et)} : null,
       carried:shiftChanges(i.created, resolvedAt || now()), overdue:open && slaBreached(i), actionsOpen:(i.actions || []).filter(x => x.state === 'planned' || x.state === 'in_progress').length, help:!!i.help};
   });
@@ -110,7 +110,7 @@ function anHandovers(a, b){
     const carriedLive = backlogAt(anRecords().filter(r => r.live), t).length;
     const inc = real && Array.isArray(real.incidents) ? real.incidents : null;
     out.push({t, from, to, source:'log', by:real ? real.by : (crewLead(from) || {}).name, signed:!!real, lateMin:real ? Math.max(0, Math.round((real.t - t) / MIN)) : null,
-      carried:inc ? inc.length : real ? (real.counts.open || carriedLive) : carriedLive, notesPct:inc && inc.length ? Math.round(inc.filter(x => x.note).length / inc.length * 100) : real ? 100 : 0,
+      carried:inc && inc.length ? inc.length : real ? (real.counts.open || carriedLive) : carriedLive, notesPct:inc && inc.length ? Math.round(inc.filter(x => x.note).length / inc.length * 100) : real ? 100 : 0,
       pendingTasks:real && real.pending ? real.pending.split('\n').filter(Boolean).length : 0});
   }
   return out.sort((x, y) => x.t - y.t);

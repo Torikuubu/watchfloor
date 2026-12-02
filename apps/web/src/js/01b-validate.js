@@ -62,7 +62,7 @@ function cleanPlaybooks(v){
 }
 const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
 function cleanHandovers(v){
-  return cleanList(v, 20, h => {
+  return cleanList(v, 60, h => {
     if (!Number.isFinite(h.t)) return null;
     const c = isObj(h.counts) ? h.counts : {}, counts = {};
     for (const k of ['opened', 'closed', 'open', 'breached', 'help', 'down']) counts[k] = clampInt(c[k], 0, 100000, 0);

@@ -40,6 +40,14 @@ function workspace(){
       incidents:[{id:'INC-90001', title:'SSH brute force followed by successful login', priority:'P2', owner:null, status:'in_progress', note:'Watch the VPN'}],
       observations:'Quiet', pending:'INC-90001: Block 203.0.113.9', nextSteps:'Check backups'}],
     settings:{targets:{sla:{critical:45, high:180, medium:720, low:2880}, ack:{critical:10, high:30, medium:120, low:480}}, updatedAt:iso(now - 3600e3), updatedBy:'Ada Admin'},
+    // a1 and a2 have swapped desks on the server; a15 is back from being away (ADR-0010)
+    people:[{id:'a1', name:'Ama Owusu', tier:'L3', role:'Incident responder', shift:'B', onFloor:true, desk:'A2', presence:'online'},
+      {id:'a2', name:'Kwame Mensah', tier:'L1', role:'Triage analyst', shift:'B', onFloor:true, desk:'A1', presence:'away'},
+      {id:'a15', name:'Marco Bianchi', tier:'L1', role:'Triage analyst', shift:'B', onFloor:true, desk:'C4', presence:'online'},
+      {id:'xa1', name:'Adwoa Boakye', tier:'Lead', role:'', shift:'A', onFloor:false, desk:null, presence:'online'}],
+    agents:[{id:'001', name:'srv-web-01', ip:'10.20.2.31', os:'Debian 12', group:'servers', version:'4.9.2', status:'disconnected',
+      lastKeepAlive:iso(now - 7200e3), lastEvent:iso(now - 7300e3), eps:0, registered:iso(now - 90 * 864e5), source:'sample'}],
+    alertHours:Array.from({length:336}, (_, i) => i % 24 === 0 ? 0 : 5 + (i % 3)),
     sources:[{name:'Sample data', kind:'sample', connected:true, description:'Generated demo data'}],
   };
 }
@@ -442,4 +450,90 @@ test('your own request is refused here too, before anything is sent', async () =
   await wf('approveRun')(wf('RUNS').find(r => r.id === 'RUN-2001'), true);
   assert.equal(sent.length, 0);
   assert.match(toasts[0], /someone else has to approve/);
+});
+
+/* ---------- The roster, agents and history from the server (ADR-0010) */
+test("in API mode desks, presence and agent states are the server's", () => {
+  const wf = load({boot:{mode:'api', workspace:workspace()}});
+  const by = id => wf('analystById')[id];
+  assert.deepEqual([by('a1').desk, by('a2').desk], ['A2', 'A1'], 'a swap applies whole, not one desk at a time');
+  assert.equal(by('a2').presence, 'away');
+  assert.equal(by('a15').presence, 'online');
+  const ag = wf('AGENTS').find(a => a.id === '001');
+  assert.equal(ag.status, 'disconnected');
+  assert.equal(wf('agentState')(ag), 'disconnected');
+});
+
+test('in API mode the history is not generated: past incidents come from the server, alert volume too', () => {
+  const ws = workspace();
+  const wf = load({boot:{mode:'api', workspace:ws}});
+  assert.equal(wf('HIST_INC').length, 0);
+  assert.equal(wf('HIST_HANDOVERS').length, 0);
+  assert.equal(wf('HIST').length, 336);
+  assert.deepEqual(plain(wf('HIST').map(h => h.alerts)), ws.alertHours);
+  assert.deepEqual(plain(wf('hourly')), ws.alertHours.slice(-24));
+  // Analytics works from the server's incidents only
+  assert.deepEqual(plain(wf('anRecords')().map(r => r.id)).sort(), ['INC-90001', 'INC-90002']);
+});
+
+test('browser mode still generates its sample history', () => {
+  const wf = load({});
+  assert.ok(wf('HIST_INC').length > 100);
+  assert.ok(wf('HIST_HANDOVERS').length > 10);
+});
+
+test("moving someone sends it to the server and shows the server's seating", async () => {
+  const after = workspace().people.map(p => p.id === 'a1' ? {...p, desk:'B4'} : p);
+  const {wf, sent, toasts} = withServer(() => reply(200, {items:after}));
+  wf('renderPrefs = () => {}; rebuildFloor3D = () => {}');
+  assert.equal(await wf('changePerson')('a1', {desk:'B4'}), true);
+  assert.deepEqual(plain(sent), [{url:'/api/v1/people/a1', method:'POST', body:{desk:'B4'}}]);
+  assert.equal(wf('analystById').a1.desk, 'B4');
+  assert.match(toasts.at(-1), /Seating updated/);
+});
+
+test('a refused move changes nothing and says why', async () => {
+  const {wf, toasts} = withServer(() => reply(403, {error:{code:'forbidden', message:'Your role does not include "floor.manage".'}}));
+  wf('renderPrefs = () => {}; rebuildFloor3D = () => {}');
+  assert.equal(await wf('changePerson')('a1', {desk:'B4'}), false);
+  assert.equal(wf('analystById').a1.desk, 'A2');
+  assert.match(toasts[0], /floor\.manage/);
+});
+
+test("someone else's seating change is fetched when the server announces it", async () => {
+  const after = workspace().people.map(p => p.id === 'a2' ? {...p, presence:'online'} : p);
+  const {wf, sent} = withServer(() => reply(200, {items:after}));
+  wf('renderPrefs = () => {}; rebuildFloor3D = () => {}');
+  let es = null;
+  wf('globalThis').EventSource = class { constructor(){ es = this; } close(){} };
+  wf('startLiveUpdates')();
+  es.onmessage({data:JSON.stringify({type:'people.changed', id:'a2'})});
+  await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(plain(sent.map(s => s.url)), ['/api/v1/people']);
+  assert.equal(wf('analystById').a2.presence, 'online');
+});
+
+test("the floor plan's desks are the ones the server accepts (packages/contracts DESK_IDS)", () => {
+  const src = fs.readFileSync(new URL('../../../packages/contracts/src/index.ts', import.meta.url), 'utf8');
+  const ids = JSON.parse(src.match(/export const DESK_IDS = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+  assert.deepEqual(plain(load({})('DESKS').map(d => d.id)), ids);
+});
+
+test('server data the page cannot use is reported, never replaced by sample data in silence', () => {
+  const ws = workspace();
+  // every incident broken: the page must not show its own sample data as if it were the server's
+  ws.incidents = ws.incidents.map(i => ({...i, correlatedAlerts:[]}));
+  const wf = load({boot:{mode:'api', workspace:ws}});
+  assert.equal(wf('storageState').ok, false);
+  assert.match(wf('storageState').lastError, /did not pass this page's checks/);
+});
+
+test('past incidents owned by the off-shift crews keep their owner for Analytics', () => {
+  const ws = workspace();
+  ws.incidents[1] = {...ws.incidents[1], assignee:'Adwoa Boakye'};
+  const wf = load({boot:{mode:'api', workspace:ws}});
+  const inc = wf('incidents').find(i => i.id === 'INC-90002');
+  assert.equal(inc.assignee, null, 'not someone on the floor');
+  assert.equal(inc.owner, 'xa1');
+  assert.equal(wf('anRecords')().find(r => r.id === 'INC-90002').owner, 'xa1');
 });

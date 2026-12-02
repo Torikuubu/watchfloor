@@ -274,7 +274,8 @@ describe('nightly statistics', () => {
     expect((await as('norole', 'GET', '/api/v1/stats/daily')).statusCode).toBe(403);
   });
   it("counts a day's incidents, response times, misses and handovers", async () => {
-    const day = '2026-11-20', at = (hhmm: string) => new Date(`${day}T${hhmm}:00Z`);
+    // a day well before the sample history, so only these two incidents fall on it
+    const day = '2026-06-10', at = (hhmm: string) => new Date(`${day}T${hhmm}:00Z`);
     const mk = (id: string, created: string, ack: string | null, resolved: string | null) => db.incident.create({data: {id, title: 't', severity: 'high', priority: 'P2',
       status: resolved ? 'resolved' : 'triage', host: 'h', ip: '', tactic: '', description: '', source: 'sample', createdAt: at(created), updatedAt: at(created),
       ackAt: ack ? at(ack) : null, resolvedAt: resolved ? at(resolved) : null, users: [], systems: [], completedSteps: []}});

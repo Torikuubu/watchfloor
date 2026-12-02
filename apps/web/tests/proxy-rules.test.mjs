@@ -18,6 +18,7 @@ const WRITES = [
   '/api/v1/chat/test',                          // a Teams/Slack test message (22c bindServerChatPane)
   '/api/v1/users/cmabc123def',                  // account changes (24b accessChange)
   '/api/v1/roles/l1',                           // role permissions (24b accessChange)
+  '/api/v1/people/a1',                          // seating and presence (22c changePerson)
 ];
 
 test('every write the web app makes is forwarded', () => {

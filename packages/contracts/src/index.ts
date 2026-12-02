@@ -432,6 +432,26 @@ export const RetentionCategory = z.object({
 export const RetentionReport = z.object({categories: z.array(RetentionCategory), auditLog: z.literal('kept')});
 export type RetentionReport = z.infer<typeof RetentionReport>;
 
+/* ---------- The roster and the agents (ADR-0010) */
+// The desks on the floor plan (apps/web: DESKS); a web test keeps the two equal
+export const DESK_IDS = ['A1', 'A2', 'A3', 'A4', 'A5', 'A6', 'B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'L1', 'T1', 'T2'] as const;
+export const DeskId = z.enum(DESK_IDS);
+export const Person = z.object({
+  id: z.string(), name: z.string(), tier: z.string(), role: z.string(),
+  shift: z.enum(['A', 'B', 'C']), onFloor: z.boolean(), desk: DeskId.nullable(), presence: z.enum(['online', 'away']),
+});
+export type Person = z.infer<typeof Person>;
+// POST /api/v1/people/:id (floor.manage): move someone to a desk (whoever sits there moves to theirs), or mark them away
+export const PersonChange = z.object({desk: DeskId.optional(), presence: z.enum(['online', 'away']).optional()}).strict()
+  .refine(c => c.desk !== undefined || c.presence !== undefined, 'give a desk or a presence');
+export type PersonChange = z.infer<typeof PersonChange>;
+export const AgentRecord = z.object({
+  id: z.string(), name: z.string(), ip: z.string(), os: z.string(), group: z.string(), version: z.string(),
+  status: z.enum(['active', 'disconnected', 'never_connected']), lastKeepAlive: Timestamp.nullable(), lastEvent: Timestamp.nullable(),
+  eps: z.number().int().nonnegative(), registered: Timestamp, source: Source,
+});
+export type AgentRecord = z.infer<typeof AgentRecord>;
+
 // GET /api/v1/events (server-sent events). Events carry IDs and states only, no content.
 export const ServerEvent = z.discriminatedUnion('type', [
   z.object({type: z.literal('incident.changed'), id: IncidentId, version: z.number().int().positive()}),
@@ -439,13 +459,14 @@ export const ServerEvent = z.discriminatedUnion('type', [
   z.object({type: z.literal('alert.changed'), id: z.number().int().nonnegative(), incident: IncidentId}),
   z.object({type: z.literal('handover.signed'), id: z.number().int().positive()}),
   z.object({type: z.literal('settings.changed')}),
+  z.object({type: z.literal('people.changed'), id: z.string()}),
   z.object({type: z.literal('hello'), at: Timestamp}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
 
 /* ---------- Workspace: everything the web app needs to start, in one bounded response.
    Open incidents plus incidents closed in the last 14 days, and the newest alerts. */
-export const WORKSPACE_LIMITS = {closedDays: 14, incidents: 2000, alerts: 400, runs: 300, handovers: 20} as const;
+export const WORKSPACE_LIMITS = {closedDays: 14, incidents: 2000, alerts: 400, runs: 300, handovers: 60} as const;
 export const Workspace = z.object({
   generatedAt: Timestamp,
   incidents: z.array(IncidentDetail).max(WORKSPACE_LIMITS.incidents),
@@ -456,6 +477,11 @@ export const Workspace = z.object({
   handovers: z.array(Handover).max(WORKSPACE_LIMITS.handovers),
   // the team's response targets (ADR-0007)
   settings: TeamSettings,
+  // the roster and the agents (ADR-0010)
+  people: z.array(Person).max(500),
+  agents: z.array(AgentRecord).max(5000),
+  // alerts stored per hour over the last 14 days, oldest first; the last entry is the hour ending at generatedAt
+  alertHours: z.array(z.number().int().nonnegative()).max(14 * 24),
   sources: z.array(DataSource),
 });
 export type Workspace = z.infer<typeof Workspace>;

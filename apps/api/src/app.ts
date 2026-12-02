@@ -7,7 +7,7 @@ import cookie from '@fastify/cookie';
 import {z} from 'zod';
 import {AlertId, AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
   IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, RUN_STATES, AutomationRun, RunDecision, RunId, RunList, RunRequest,
-  SignOutResult, UserChange, UserList, UserRecord, Workspace, Handover, HandoverList, SignHandover, TeamSettings, TeamTargets, TeamShifts, ChatOverview, DailyStatList, RetentionReport, type Permission} from '@watchfloor/contracts';
+  SignOutResult, UserChange, UserList, UserRecord, Workspace, Handover, HandoverList, SignHandover, TeamSettings, TeamTargets, TeamShifts, ChatOverview, DailyStatList, RetentionReport, Person, PersonChange, type Permission} from '@watchfloor/contracts';
 import {CommandError, type Commands} from './commands.ts';
 import {AdminError, type Admin} from './users.ts';
 import {RunError, type Runs} from './runs.ts';
@@ -17,6 +17,7 @@ import type {Chat} from './chat.ts';
 import type {NightlyStats} from './stats.ts';
 import type {DataRetention} from './retention.ts';
 import type {WebPage} from './web.ts';
+import {PeopleError, type People} from './people.ts';
 import {DEFAULT_LIMITS, rateLimiter, type Limit, type Limits} from './ratelimit.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
@@ -54,6 +55,7 @@ export interface AppOptions {
   web?: WebPage;          // the built page, served at / (ADR-0008)
   hosted?: boolean;       // behind the platform's TLS ingress (ADR-0008): trust one proxy hop, send HSTS
   rateLimits?: Limits | false; // ADR-0009; false only in tests that are not about limits
+  people?: People;        // seating and presence (ADR-0010)
   logLevel?: string;
 }
 
@@ -62,7 +64,7 @@ export const logUrl = (url: string) => url.startsWith('/auth/') ? url.split('?')
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, rateLimits = DEFAULT_LIMITS, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, rateLimits = DEFAULT_LIMITS, people, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'], censor: '[redacted]'},
       // The sign-in callback's address carries a one-time code and state: log only the path there
@@ -314,6 +316,15 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
       return TeamSettings.parse(await settings.setShifts(body, req.principal!, meta(req)));
     });
   }
+
+  /* ---------- Seating and presence (ADR-0010). floor.manage only; same origin. */
+  if (people) app.get('/api/v1/people', {preHandler: can('incidents.view')}, async () => ({items: z.array(Person).parse(await people.list())}));
+  if (people) app.post<{Params: {id: string}}>('/api/v1/people/:id', {preHandler: [sameOrigin, can('floor.manage')]}, async (req, reply) => {
+    if (!/^[\w-]{1,40}$/.test(req.params.id)) return fail(reply, 'bad_request', 'Not a valid person ID.');
+    const body = parse(PersonChange, req.body, reply); if (!body) return reply;
+    try { return {items: z.array(Person).parse(await people.change(req.params.id, body, req.principal!, meta(req)))}; }
+    catch (e) { if (e instanceof PeopleError) return fail(reply, e.code, e.message); throw e; }
+  });
 
   /* ---------- Nightly statistics and the clean-up report (ADR-0007, part 2) */
   if (stats) app.get('/api/v1/stats/daily', {preHandler: can('analytics.view')}, async () => DailyStatList.parse(await stats.list()));

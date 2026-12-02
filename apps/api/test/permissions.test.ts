@@ -45,6 +45,8 @@ const MATRIX: Record<string, Access> = {
   'POST /api/v1/users/:id': 'admin.users',
   'POST /api/v1/roles/:id': 'admin.users',
   'GET /api/v1/retention': 'admin.users',
+  'GET /api/v1/people': 'incidents.view',
+  'POST /api/v1/people/:id': 'floor.manage',
 };
 
 // A valid example of every incident command: that endpoint checks the command's own permission
@@ -69,7 +71,7 @@ const ORIGIN = 'http://127.0.0.1:5173';
 // Every service fails if it is reached: nothing behind a route runs for real
 const stub = new Proxy({}, {get: () => async () => { throw new Error('stub: reached the service'); }}) as never;
 const app = buildApp({store: stub, auth: fakeAuth(), version: 't', appOrigin: ORIGIN, logLevel: 'silent', rateLimits: false,
-  commands: stub, admin: stub, runs: stub, handovers: stub, settings: stub, chat: stub, stats: stub, retention: stub, events: stub,
+  commands: stub, admin: stub, runs: stub, handovers: stub, settings: stub, chat: stub, stats: stub, retention: stub, events: stub, people: stub,
   web: {html: Buffer.from('<html></html>'), csp: "default-src 'none'"}});
 
 // "METHOD path" for every route, read from Fastify's route tree

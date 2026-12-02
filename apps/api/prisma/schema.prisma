@@ -316,10 +316,17 @@ model AuditEvent {
 // The analysts who can own incidents and take escalations (sample roster for now).
 // Incidents keep the owner's display name; the API checks it against this table.
 model Analyst {
-  id     String  @id
-  name   String  @unique
-  tier   String  // L1, L2, L3, Lead, Hunt, DE
-  active Boolean @default(true)
+  id       String  @id
+  name     String  @unique
+  tier     String  // L1, L2, L3, Lead, Hunt, DE
+  active   Boolean @default(true)
+  // The roster (ADR-0010): job title, shift crew (A, B, C), whether they work on the floor,
+  // their desk (one person per desk) and presence
+  role     String  @default("")
+  shift    String  @default("B")
+  onFloor  Boolean @default(true)
+  desk     String? @unique
+  presence String  @default("online") // online | away
 }
 
 // The kinds of incident and the detection behind each (Wazuh rule, MITRE ATT&CK technique).
@@ -398,6 +405,8 @@ model Handover {
   pending      String             @default("")
   nextSteps    String             @default("")
   incidents    HandoverIncident[]
+  // sample: loaded from the fixture (past shifts); live: signed in the app
+  source       Source             @default(live)
 
   @@index([t])
 }
@@ -500,4 +509,20 @@ model RetentionRun {
   deleted    Int
 
   @@index([category, at])
+}
+
+/* ---------- Wazuh agents (ADR-0010). Sample data until Wazuh is connected (phase 7), read-only. */
+model Agent {
+  id            String    @id // the agent ID from the source
+  name          String    @unique
+  ip            String
+  os            String
+  group         String
+  version       String
+  status        String    // active | disconnected | never_connected
+  lastKeepAlive DateTime?
+  lastEvent     DateTime?
+  eps           Int       @default(0) // events per second
+  registered    DateTime
+  source        Source
 }

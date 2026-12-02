@@ -166,3 +166,36 @@ function retentionCard(){
       <tr><td>Audit log</td><td><b style="font-weight:600">Always kept</b></td><td class="num muted">—</td><td class="num muted">—</td><td class="num muted">—</td><td class="muted">never deleted</td></tr></tbody></table></div>
     <div class="card-b muted" style="font-size:12px">Nothing is deleted until a period is set in the server's environment (RETENTION_*_DAYS). The counts show how much each period would remove, to help agree the periods with your data protection officer.</div></div>`;
 }
+
+/* ---------- The roster (ADR-0010): desks and presence are the server's in API mode */
+// Applies the server's seating as a whole: desks are cleared first, so a swap never looks "taken"
+function applyServerPeople(list){
+  if (!Array.isArray(list)) return false;
+  const floor = list.filter(p => p && p.onFloor && analystById[p.id]);
+  floor.forEach(p => { analystById[p.id].desk = null; });
+  floor.forEach(p => {
+    const a = analystById[p.id];
+    if (typeof p.desk === 'string' && DESKS.some(d => d.id === p.desk) && !ANALYSTS.some(x => x.desk === p.desk)) a.desk = p.desk;
+    if (p.presence === 'online' || p.presence === 'away') a.presence = p.presence;
+  });
+  return true;
+}
+const peopleRedraw = () => { try { rebuildFloor3D(); } catch(e){} scheduleRefresh(); if (current === 'preferences' && prefTab === 'floor') renderPrefs(); };
+// Someone else moved a person or marked them away: fetch the roster and redraw
+async function reloadServerPeople(){
+  if (!SERVER_SETTINGS) return;
+  try { const r = await jsonFetch('/api/v1/people'); if (r.ok && applyServerPeople((await r.json()).items)) peopleRedraw(); } catch(e){}
+}
+// Moves someone to a desk or marks them away; the server answers with the whole roster
+async function changePerson(id, change){
+  let r;
+  try { r = await jsonFetch(`/api/v1/people/${encodeURIComponent(id)}`, {method:'POST', body:JSON.stringify(change)}); }
+  catch(e){ toast('Not saved', 'The Watchfloor API could not be reached.', 'var(--crit)'); peopleRedraw(); return false; }
+  if (!r.ok){ await apiTrouble(r); peopleRedraw(); return false; }
+  applyServerPeople((await r.json()).items);
+  const a = analystById[id];
+  if (change.desk) toast('Seating updated', `${a.name} → ${a.desk}`, 'var(--accent)');
+  if (change.presence) toast(`${a.name} marked ${a.presence === 'away' ? 'away' : 'at desk'}`, '', 'var(--accent)');
+  peopleRedraw();
+  return true;
+}

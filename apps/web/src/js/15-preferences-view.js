@@ -83,6 +83,7 @@ function renderPrefs(){
   if (!SERVER_SETTINGS) $$('[data-ack-key]', v).forEach(el => el.addEventListener('change', () => { prefs.ack[el.dataset.ackKey] = el.value = clampInt(el.value, 1, 100000, prefs.ack[el.dataset.ackKey]); savePrefs(); toast('Saved', '', 'var(--st-available)'); }));
   $$('[data-seat]', v).forEach(el => el.addEventListener('change', () => {
     const a = analystById[el.dataset.seat], to = el.value, other = analystAtDesk(to);
+    if (SERVER_SETTINGS){ changePerson(a.id, {desk:to}); return; } // API mode: the server seats people (ADR-0010)
     if (other && other !== a) other.desk = a.desk;
     a.desk = to; toast('Seating updated', `${a.name} → ${to}${other && other !== a ? `, ${other.name} → ${other.desk}` : ''}`, 'var(--accent)');
     rebuildFloor3D(); renderPrefs(); scheduleRefresh();

@@ -6,7 +6,7 @@ document.addEventListener('click', e => {
   if (inc && !e.target.closest('select')){ $('#notifPop').hidden = true; openDrawer(inc.dataset.inc); return; }
   const loc = e.target.closest('[data-locate]'); if (loc){ closeDrawer(); selectDesk(loc.dataset.locate, true); go('floor'); return; }
   const pr = e.target.closest('[data-presence]');
-  if (pr){ const a = analystById[pr.dataset.presence]; if (!canPresence(a)) return; a.presence = a.presence === 'away' ? 'online' : 'away'; toast(`${a.name} marked ${a.presence === 'away' ? 'away' : 'at desk'}`, '', 'var(--accent)'); scheduleRefresh(); return; }
+  if (pr){ const a = analystById[pr.dataset.presence]; if (!canPresence(a)) return; if (SERVER_SETTINGS){ changePerson(a.id, {presence:a.presence === 'away' ? 'online' : 'away'}); return; } a.presence = a.presence === 'away' ? 'online' : 'away'; toast(`${a.name} marked ${a.presence === 'away' ? 'away' : 'at desk'}`, '', 'var(--accent)'); scheduleRefresh(); return; }
   const ag = e.target.closest('[data-agent]'); if (ag){ openAgentDrawer(ag.dataset.agent); return; }
   const j = e.target.closest('[data-jump]');
   if (j){ let f = {}; try { f = j.dataset.f ? JSON.parse(j.dataset.f) : {}; } catch(err){} jump(j.dataset.jump, f); return; }

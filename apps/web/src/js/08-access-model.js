@@ -114,7 +114,8 @@ function makeUsername(name){
 }
 const uname = u => u.username || makeUsername(u.name);
 const activeAdmins = () => USERS.filter(u => u.active && u.role === 'admin').length;
-const canPresence = a => can('floor.manage') || me().analyst === a.id;
+// In API mode accounts are not linked to analysts yet, so only floor.manage changes presence (ADR-0010)
+const canPresence = a => can('floor.manage') || (!SERVER_SETTINGS && me().analyst === a.id);
 const presenceAttr = a => canPresence(a) ? '' : 'disabled title="Your role cannot change presence"';
 function logAudit(text, who, kind){ audit.unshift({t:now(), who:who || meName(), text, kind:kind || 'access'}); if (audit.length > 200) audit.length = 200; saveAccess(); }
 

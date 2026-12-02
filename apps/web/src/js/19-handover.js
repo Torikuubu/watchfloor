@@ -144,7 +144,7 @@ async function signOnServer(d){
   if (!r.ok){ await apiTrouble(r); return; }
   const [h] = handoversFromServer([await r.json()]);
   if (!h) return;
-  handovers = [h, ...handovers.filter(x => x.id !== h.id)].slice(0, 20);
+  handovers = [h, ...handovers.filter(x => x.id !== h.id)].slice(0, 60);
   handoverSigned(h);
 }
 function handoverText(d){

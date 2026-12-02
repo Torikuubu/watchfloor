@@ -11,14 +11,21 @@ import {PrismaClient, type Prisma} from '@prisma/client';
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sample', 'world.json');
 
 type TypeRow = {name: string; severity: 'critical' | 'high' | 'medium' | 'low'; rule: number; level: number; ruleGroups: string; tactic: string; technique: string; techniqueName: string; description: string};
-type W = {analysts: {id: string; name: string; tier?: string}[]; typeCatalogue?: TypeRow[]; types?: string[]; world: {savedAt: number; incidents: any[]; alerts: any[]; runs?: any[]}};
+type Person = {id: string; name: string; tier: string; shift: string; onFloor: boolean; role: string; desk: string | null; presence: string};
+type Past = {id: string; sev: string; cat: string; created: number; ackAt: number; respondAt: number; resolvedAt: number; status: string; owner: string;
+  closedBy: string; cx: number; esc: {t: number; from: string; to: string} | null};
+type PastHandover = {t: number; from: string; to: string; by?: string; signed: boolean; lateMin: number | null; carried: number};
+type W = {analysts: {id: string; name: string; tier?: string}[]; people?: Person[]; agents?: any[]; history?: Past[]; historyHandovers?: PastHandover[];
+  typeCatalogue?: TypeRow[]; types?: string[]; world: {savedAt: number; incidents: any[]; alerts: any[]; runs?: any[]}};
+const PRIORITY: Record<string, 'P1' | 'P2' | 'P3' | 'P4'> = {critical: 'P1', high: 'P2', medium: 'P3', low: 'P4'};
+const HOUR = 3600_000;
 
 const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 
 export function fixtureToRows(f: W, now = Date.now()) {
   const shift = now - f.world.savedAt, at = (t: number) => new Date(t + shift);
-  const name = new Map(f.analysts.map(a => [a.id, a.name]));
+  const name = new Map([...f.analysts, ...(f.people ?? [])].map(a => [a.id, a.name]));
   const who = (id: unknown) => (typeof id === 'string' ? name.get(id) ?? null : null);
   const maybe = (t: unknown) => (typeof t === 'number' && t > 0 ? at(t) : null);
   const HASH = /^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -60,16 +67,51 @@ export function fixtureToRows(f: W, now = Date.now()) {
       decidedAt: null, finishedAt: maybe(r.finishedAt), source: 'sample'} satisfies Prisma.AutomationRunCreateManyInput,
     log: (r.log ?? []).filter((l: any) => typeof l.t === 'number').map((l: any) => ({runId: r.id, t: at(l.t), text: str(l.text)})),
   }));
-  return {incidents, alerts, runs};
+  /* The 14 days before the live sample (ADR-0010): closed incidents with their times, owner,
+     escalation and outcome, numbered INC-3001 and up so they sort before the live sample */
+  const pastId = new Map((f.history ?? []).map((x, k) => [x.id, `INC-${3001 + k}`]));
+  const past = (f.history ?? []).map(x => {
+    const id = pastId.get(x.id)!, owner = who(x.owner);
+    const timeline = [{incidentId: id, t: at(x.created), text: 'Incident opened by correlation', by: 'Correlation engine'}];
+    if (owner) timeline.push({incidentId: id, t: at(x.ackAt), text: `Assigned to ${owner}`, by: owner});
+    if (x.esc && who(x.esc.to)) timeline.push({incidentId: id, t: at(x.esc.t), text: `Escalated to ${who(x.esc.to)}`, by: who(x.esc.from) ?? 'Unknown'});
+    timeline.push({incidentId: id, t: at(x.resolvedAt), text: x.status === 'false_positive' ? 'Closed as false positive' : 'Resolved and closed', by: who(x.closedBy) ?? 'Unknown'});
+    return {incident: {id, title: `${x.cat} incident (sample history)`, severity: x.sev as 'critical' | 'high' | 'medium' | 'low', status: x.status as 'resolved' | 'false_positive',
+      priority: PRIORITY[x.sev] ?? 'P3', assignee: owner, host: '', ip: '', tactic: str(x.cat),
+      description: 'Sample history: a past incident kept for analytics. Only its times, owner, escalation and outcome are recorded.',
+      alertCount: [3, 8, 22][x.cx] ?? 3, users: [], systems: [], escalation: x.esc ? who(x.esc.to) : null,
+      ackAt: at(x.ackAt), respondAt: at(x.respondAt), escalatedAt: x.esc ? at(x.esc.t) : null, escalatedBy: x.esc ? who(x.esc.from) : null,
+      closureReason: x.status === 'false_positive' ? 'fp_tuning' : 'tp_contained', closureLessons: '', closedBy: who(x.closedBy), closedAt: at(x.resolvedAt),
+      completedSteps: [], source: 'sample', createdAt: at(x.created), updatedAt: at(x.resolvedAt), resolvedAt: at(x.resolvedAt)} satisfies Prisma.IncidentCreateManyInput,
+      timeline,
+      // every incident has at least one correlated detection; for the history it is a summary line
+      correlated: [{incidentId: id, alertId: 0, t: at(x.created), rule: 0, level: ({critical: 13, high: 11, medium: 9, low: 7} as Record<string, number>)[x.sev] ?? 7,
+        description: `${str(x.cat)} detection (sample history)`, count: [3, 8, 22][x.cx] ?? 3, reason: 'Sample history', agent: '', ip: ''}]};
+  });
+  // The signed handovers of those 14 days, with counts worked out from the past incidents
+  const pastHandovers = (f.historyHandovers ?? []).filter(h => h.signed).map(h => {
+    const start = h.t - 8 * HOUR, within = (t: number) => t >= start && t < h.t;
+    return {t: at(h.t + (h.lateMin ?? 0) * 60_000), by: str(h.by, 'Unknown'), shift: `Shift ${h.from}`, window: '', to: `Shift ${h.to}`, shiftStart: at(start),
+      opened: (f.history ?? []).filter(x => within(x.created)).length, closed: (f.history ?? []).filter(x => within(x.resolvedAt)).length, open: h.carried,
+      breached: 0, help: 0, down: 0, observations: 'Sample history: a past shift handover kept for analytics.', source: 'sample' as const};
+  });
+  const people = (f.people ?? f.analysts.map(a => ({id: a.id, name: a.name, tier: a.tier ?? 'L1', shift: 'B', onFloor: true, role: '', desk: null, presence: 'online'})));
+  const agents = (f.agents ?? []).map(a => ({id: str(a.id), name: str(a.name), ip: str(a.ip), os: str(a.os), group: str(a.group), version: str(a.version),
+    status: ['active', 'disconnected', 'never_connected'].includes(a.status) ? a.status : 'active', lastKeepAlive: maybe(a.lastKeepAlive), lastEvent: maybe(a.lastEvent),
+    eps: Number.isInteger(a.eps) ? a.eps : 0, registered: at(a.registered), source: 'sample' as const}));
+  return {incidents, alerts, runs, past, pastHandovers, people, agents};
 }
 
 export async function seed(db: PrismaClient, fixturePath = FIXTURE, now = Date.now()) {
   const f = JSON.parse(fs.readFileSync(fixturePath, 'utf8')) as W;
-  const {incidents, alerts, runs} = fixtureToRows(f, now);
+  const {incidents, alerts, runs, past, pastHandovers, people, agents} = fixtureToRows(f, now);
   await db.$transaction([
     db.alert.deleteMany({where: {source: 'sample'}}),
     db.incident.deleteMany({where: {source: 'sample'}}), // notes, timeline, indicators and actions cascade
     db.incident.createMany({data: incidents.map(x => x.incident)}),
+    db.incident.createMany({data: past.map(x => x.incident)}),
+    db.timelineEntry.createMany({data: past.flatMap(x => x.timeline)}),
+    db.correlatedAlert.createMany({data: past.flatMap(x => x.correlated)}),
     db.incidentNote.createMany({data: incidents.flatMap(x => x.notes)}),
     db.timelineEntry.createMany({data: incidents.flatMap(x => x.timeline)}),
     db.indicator.createMany({data: incidents.flatMap(x => x.indicators)}),
@@ -81,17 +123,24 @@ export async function seed(db: PrismaClient, fixturePath = FIXTURE, now = Date.n
     db.automationRun.createMany({data: runs.map(x => x.run)}),
     db.runLogEntry.createMany({data: runs.flatMap(x => x.log)}),
     ...(f.typeCatalogue ?? []).map(t => db.incidentType.upsert({where: {name: t.name}, create: t, update: t})),
-    ...f.analysts.map(a => db.analyst.upsert({where: {id: a.id}, create: {id: a.id, name: a.name, tier: a.tier ?? 'L1'}, update: {name: a.name, tier: a.tier ?? 'L1'}})),
+    // The roster: desks are cleared first, so two people never hold one desk while it is reloaded
+    db.analyst.updateMany({data: {desk: null}}),
+    ...people.map(p => { const row = {name: p.name, tier: p.tier, shift: p.shift, onFloor: p.onFloor, role: p.role, desk: p.desk, presence: p.presence === 'away' ? 'away' : 'online'};
+      return db.analyst.upsert({where: {id: p.id}, create: {id: p.id, ...row}, update: row}); }),
+    db.agent.deleteMany({where: {source: 'sample'}}),
+    db.agent.createMany({data: agents}),
+    db.handover.deleteMany({where: {source: 'sample'}}),
+    db.handover.createMany({data: pastHandovers}),
     db.dataSource.upsert({where: {name: 'Sample data'},
       create: {name: 'Sample data', kind: 'sample', connected: true, description: 'Generated demo data. Not real people, hosts or events.'},
       update: {kind: 'sample', connected: true}}),
   ]);
-  return {incidents: incidents.length, alerts: alerts.length, runs: runs.length};
+  return {incidents: incidents.length, alerts: alerts.length, runs: runs.length, past: past.length, people: people.length, agents: agents.length, handovers: pastHandovers.length};
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const db = new PrismaClient();
-  seed(db).then(n => console.log(`Seeded ${n.incidents} sample incidents and ${n.alerts} sample alerts`))
+  seed(db).then(n => console.log(`Seeded ${n.incidents} sample incidents, ${n.past} past ones, ${n.alerts} alerts, ${n.people} people, ${n.agents} agents and ${n.handovers} past handovers`))
     .catch(e => { console.error('Seed failed:', e.message); process.exitCode = 1; })
     .finally(() => db.$disconnect());
 }

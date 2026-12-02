@@ -25,10 +25,10 @@ export function handoverFromServer(h, statusLabel = s => s){
     observations:h.observations, pending:h.pending, nextSteps:h.nextSteps};
 }
 
-export function worldFromWorkspace(ws, {schemaVersion, analystId, typeIndex}){
+export function worldFromWorkspace(ws, {schemaVersion, analystId, typeIndex, rosterId = () => null}){
   const incidents = (ws.incidents || []).map(i => ({
     id:i.id, version:i.version, tpl:typeIndex(i.incidentType), title:i.title, severity:i.severity, status:i.status, priority:i.priority,
-    assignee:analystId(i.assignee), created:ms(i.created), updated:ms(i.updated), resolvedAt:ms(i.resolvedAt),
+    assignee:analystId(i.assignee), owner:rosterId(i.assignee) || undefined, created:ms(i.created), updated:ms(i.updated), resolvedAt:ms(i.resolvedAt),
     host:i.host, ip:i.ip, rule:i.rule, level:i.level, groups:i.ruleGroups, tactic:i.tactic, tech:i.technique, techName:i.techniqueName,
     desc:i.description, story:i.story, help:i.help, alertCount:i.alertCount, users:i.users, systems:i.systems,
     ackAt:ms(i.ackAt), respondAt:ms(i.respondAt), escalatedAt:ms(i.escalatedAt), escalatedBy:analystId(i.escalatedBy), escalation:analystId(i.escalation),
@@ -45,5 +45,8 @@ export function worldFromWorkspace(ws, {schemaVersion, analystId, typeIndex}){
   }));
   const alerts = (ws.alerts || []).map(a => ({id:a.id, t:ms(a.t), level:a.level, rule:a.rule, desc:a.description, tactic:a.tactic, agent:a.agent, ip:a.ip,
     promoted:a.incident || false}));
-  return {v:schemaVersion, savedAt:ms(ws.generatedAt), incSeq:1, alertSeq:1, runSeq:1000, incidents, alerts, runs:(ws.runs || []).map(runFromServer), agents:[], seats:[]};
+  return {v:schemaVersion, savedAt:ms(ws.generatedAt), incSeq:1, alertSeq:1, runSeq:1000, incidents, alerts, runs:(ws.runs || []).map(runFromServer),
+    // The server's state for the agents and the floor crew (ADR-0010), in the snapshot's shape
+    agents:(ws.agents || []).map(a => ({id:a.id, status:a.status, lastKA:ms(a.lastKeepAlive), lastEvent:ms(a.lastEvent), eps:a.eps})),
+    seats:(ws.people || []).filter(p => p.onFloor).map(p => ({id:p.id, desk:p.desk, presence:p.presence}))};
 }

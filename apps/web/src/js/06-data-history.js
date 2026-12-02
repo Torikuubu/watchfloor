@@ -22,7 +22,19 @@ const CPLX = ['Low', 'Medium', 'High'], CPLX_F = [1, 1.5, 2];
 // Some people consistently take more work (realistic imbalance for the workload views)
 const OWNER_BIAS = {a4:1.6, a8:1.25, a12:.8, xa5:1.35, xc3:1.4, xc6:.85};
 const HIST_INC = [], HIST_HANDOVERS = [];
-const HIST = (() => {
+/* API mode (ADR-0010): the history is the server's. Past incidents arrive with the others (the sample
+   loader puts 14 days of closed ones in the database), so nothing is generated here; the alert
+   volume per hour is what the server has stored, and the shift handovers are the signed ones. */
+const histFromServer = ws => {
+  const counts = (ws && Array.isArray(ws.alertHours) ? ws.alertHours : []).filter(n => Number.isInteger(n) && n >= 0).slice(-HIST_N);
+  const pad = Array(HIST_N - counts.length).fill(0).concat(counts);
+  // The last 24 hours of the Overview's alert line, and the high-level share from the alerts on the page
+  hourly.length = 0; hourly.push(...pad.slice(-24));
+  hourlyHigh.length = 0; hourlyHigh.push(...Array(24).fill(0));
+  alerts.forEach(a => { const h = Math.floor((T0 - a.t) / HR); if (h >= 0 && h < 24 && a.level >= 10) hourlyHigh[23 - h]++; });
+  return pad.map((n, i) => ({t:T0 - (HIST_N - 1 - i) * HR, alerts:n, opens:[], closes:[]}));
+};
+const HIST = API_MODE && !BOOT.error ? histFromServer(BOOT.workspace) : (() => {
   let s = 99173;
   const r = () => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return s / 4294967296; };
   const poisson = lam => { const L = Math.exp(-lam); let k = 0, p = 1; do { k++; p *= r(); } while (p > L); return k - 1; };

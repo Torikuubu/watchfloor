@@ -54,21 +54,23 @@ to the same incident first is shown instead of being overwritten. Automation run
 their two-person approval also go through the API, so a request from one person waits
 for a different signed-in person (runs are still simulated). Promoting an alert makes
 the incident on the server, and other pages see the alert as promoted. Signed shift
-handovers are kept on the server too (the draft stays in your browser). Agents, people
-and analytics history still use the page's own sample data, and the live
-simulation is off; agent incidents wait for phase 5. If the API is not running the page says so
+handovers are kept on the server too (the draft stays in your browser). The roster (desks
+and presence), the agents and 14 days of past incidents come from the server as well
+(ADR-0010), so Analytics and the Overview show what the database holds; the agents and the
+history are sample data until Wazuh is connected. The live simulation is off. If the API is not running the page says so
 in red and falls back to its own sample data. The published artifact is always the
 self-contained browser build.
 
 Sign-in: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`. Endpoints (all `GET`, under
 `/api/v1`, signed in unless noted): `health` (public), `me`, `data-sources`, `workspace`,
 `incidents` (`?open=true&severity=critical,high&status=…&limit=…&cursor=…`),
-`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `runs` (`?state=pending`), `handovers`, `settings`, `chat` (Teams/Slack channels and delivery log), `stats/daily`, `retention` (clean-up report), `events` (live updates). Writes (same origin only):
+`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `runs` (`?state=pending`), `handovers`, `settings`, `people`, `chat` (Teams/Slack channels and delivery log), `stats/daily`, `retention` (clean-up report), `events` (live updates). Writes (same origin only):
 `POST /api/v1/incidents` and `POST /api/v1/incidents/:id/commands` ([ADR-0003](docs/adr/0003-incident-commands-locking-live-updates.md));
 `POST /api/v1/incidents/:id/runs` and `POST /api/v1/runs/:id/decision` ([ADR-0004](docs/adr/0004-automation-runs-and-approvals-on-the-server.md));
 `POST /api/v1/alerts/:id/promote` ([ADR-0005](docs/adr/0005-alert-promotion-on-the-server.md));
 `POST /api/v1/handovers` ([ADR-0006](docs/adr/0006-shift-handovers-on-the-server.md));
-`POST /api/v1/settings/targets`, `POST /api/v1/settings/shifts` and `POST /api/v1/chat/test` ([ADR-0007](docs/adr/0007-background-jobs-deadlines-and-chat-delivery.md)). Request and response
+`POST /api/v1/settings/targets`, `POST /api/v1/settings/shifts` and `POST /api/v1/chat/test`;
+`POST /api/v1/people/:id` ([ADR-0010](docs/adr/0010-roster-agents-and-history-on-the-server.md)) ([ADR-0007](docs/adr/0007-background-jobs-deadlines-and-chat-delivery.md)). Request and response
 shapes are in `packages/contracts`.
 
 `dist/index.html` is a single self-contained page. Open it directly or host it on

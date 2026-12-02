@@ -42,7 +42,7 @@ function cleanIncident(x){
   if (typeof x.id !== 'string' || !/^INC-\d{1,8}$/.test(x.id) || !SEV_LABEL[x.severity] || !STATUS[x.status] || !Number.isInteger(x.tpl) || !TPL[x.tpl] || !tOk(x.created)) return null;
   const open = x.status !== 'resolved' && x.status !== 'false_positive';
   const o = {id:x.id, tpl:x.tpl, title:cleanText(x.title, 160) || TPL[x.tpl].title, severity:x.severity, status:x.status,
-    assignee:analystById[x.assignee] ? x.assignee : null, created:x.created, updated:tOk(x.updated) || x.created,
+    assignee:analystById[x.assignee] ? x.assignee : null, owner:rosterById[x.owner] ? x.owner : undefined, created:x.created, updated:tOk(x.updated) || x.created,
     host:cleanText(x.host, 60) || HOSTS[0], ip:cleanText(x.ip, 45), rule:clampInt(x.rule, 0, 1e7, 0), level:clampInt(x.level, 0, 15, 0),
     groups:cleanText(x.groups, 120), tactic:cleanText(x.tactic, 40), tech:cleanText(x.tech, 20), techName:cleanText(x.techName, 80), desc:cleanText(x.desc, 300),
     help:open && x.help === true, alertCount:clampInt(x.alertCount, 0, 1e6, 0), ackAt:tOk(x.ackAt), resolvedAt:open ? null : tOk(x.resolvedAt) || tOk(x.updated) || x.created,
@@ -121,7 +121,8 @@ const API_MODE = BOOT.mode === 'api';
 function serverMapping(){
   const byName = new Map(ANALYSTS.map(a => [a.name, a.id]));
   const types = new Map(TPL.map((t, k) => [t.title, k]));
-  return {schemaVersion:SCHEMA_VERSION, analystId:n => (n && byName.get(n)) || null, typeIndex:t => types.get(t) ?? 0};
+  const rosterByName = new Map(ROSTER.map(p => [p.name, p.id]));
+  return {schemaVersion:SCHEMA_VERSION, analystId:n => (n && byName.get(n)) || null, rosterId:n => (n && rosterByName.get(n)) || null, typeIndex:t => types.get(t) ?? 0};
 }
 // One incident from the API (IncidentDetail) as an app incident, or null if it does not validate
 function incidentFromServer(detail){
@@ -151,6 +152,8 @@ let WORLD = null;
   let w = null;
   try { w = parsed && cleanWorld(parsed); } catch(e){ console.error('Watchfloor: could not restore the saved session', e); w = null; }
   if (!w){
+    // API mode: never show the page's own sample data as if it were the server's; say so plainly
+    if (API_MODE){ storageState.ok = false; storageState.lastError = "The server data did not pass this page's checks, so this page shows its own sample data and saves nothing. Reload; if it stays, tell an administrator."; return; }
     try { worldAdapter.quarantine(raw); } catch(e){}
     storageState.damaged = true;
     return;
@@ -160,6 +163,8 @@ let WORLD = null;
   alerts.length = 0; alerts.push(...w.alerts.sort((a, b) => b.t - a.t));
   incSeq = Math.max(incSeq, w.incSeq); alertSeq = Math.max(alertSeq, w.alertSeq, ...alerts.map(a => a.id + 1), ...incidents.flatMap(i => i.chain.map(c => c.id + 1)));
   w.agents.forEach(s => { const a = AGENTS.find(x => x.id === s.id); if (a && s.status){ Object.assign(a, {status:s.status, lastKA:s.lastKA, lastEvent:s.lastEvent, eps:s.eps}); } });
+  // API mode: the server's seating is complete and consistent, so start from empty desks (ADR-0010)
+  if (API_MODE) w.seats.forEach(s => { if (analystById[s.id]) analystById[s.id].desk = null; });
   w.seats.forEach(s => { const a = analystById[s.id]; if (s.desk && !ANALYSTS.some(x => x !== a && x.desk === s.desk)) a.desk = s.desk; if (s.presence) a.presence = s.presence; });
   storageState.restored = w.savedAt; storageState.savedAt = w.savedAt;
 })();

@@ -127,6 +127,9 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   address. `DEPLOYMENT=hosted` (ADR-0008) may listen on every address, behind the platform's
   TLS ingress, and then requires https for the app and the identity provider (tested). The
   database holds only synthetic sample data.
+- **Seating and presence** ([ADR-0010](adr/0010-roster-agents-and-history-on-the-server.md)): changing
+  them needs `floor.manage`, same origin only; a desk must be on the floor plan and holds one
+  person (database index; swaps under a lock, tested); audited.
 - **Rate limits** ([ADR-0009](adr/0009-rate-limits.md)): per address, sign-in 60 and everything
   else 3,000 requests a minute; per account, 600 reads and 120 changes a minute; the health check
   is exempt. Over a limit: 429 with Retry-After (tested). Counted per instance, which is exact

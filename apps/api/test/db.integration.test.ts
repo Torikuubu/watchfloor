@@ -29,11 +29,13 @@ beforeAll(async () => {
 });
 afterAll(async () => { await app?.close(); await db?.$disconnect(); await pg?.stop(); });
 
+// The sample: 23 current incidents and 298 past ones (the 14-day history, ADR-0010)
+const SAMPLE_INCIDENTS = 23 + 298;
 const get = async (url: string) => { const r = await app.inject({url, cookies: {[SESSION_COOKIE]: 'admin'}}); return {status: r.statusCode, body: r.json()}; };
 
 describe('seed', () => {
   it('loads every incident and alert as sample data', async () => {
-    expect(await db.incident.count()).toBe(23);
+    expect(await db.incident.count()).toBe(SAMPLE_INCIDENTS);
     expect(await db.incident.count({where: {source: {not: 'sample'}}})).toBe(0);
     expect(await db.alert.count({where: {source: 'sample'}})).toBe(198);
   });
@@ -46,7 +48,7 @@ describe('seed', () => {
     await db.incident.create({data: {id: 'INC-99999', title: 'live', severity: 'low', status: 'new', priority: 'P4', host: 'h', ip: '', tactic: '',
       description: '', source: 'live', createdAt: new Date(NOW), updatedAt: new Date(NOW)}});
     await seed(db, undefined, NOW);
-    expect(await db.incident.count({where: {source: 'sample'}})).toBe(23);
+    expect(await db.incident.count({where: {source: 'sample'}})).toBe(SAMPLE_INCIDENTS);
     expect(await db.incident.findUnique({where: {id: 'INC-99999'}})).not.toBeNull();
     await db.incident.delete({where: {id: 'INC-99999'}});
   });
@@ -59,13 +61,13 @@ describe('read endpoints on PostgreSQL', () => {
   it('pages through every incident exactly once, newest activity first', async () => {
     const seen: string[] = []; let cursor: string | null = null, pages = 0;
     do {
-      const r = await get(`/api/v1/incidents?limit=5${cursor ? `&cursor=${cursor}` : ''}`);
+      const r = await get(`/api/v1/incidents?limit=50${cursor ? `&cursor=${cursor}` : ''}`);
       expect(r.status).toBe(200);
       seen.push(...r.body.items.map((i: {id: string}) => i.id));
       cursor = r.body.nextCursor; pages++;
     } while (cursor && pages < 20);
-    expect(seen.length).toBe(23);
-    expect(new Set(seen).size).toBe(23);
+    expect(seen.length).toBe(SAMPLE_INCIDENTS);
+    expect(new Set(seen).size).toBe(SAMPLE_INCIDENTS);
   });
   it('filters open incidents and severities', async () => {
     const open = await get('/api/v1/incidents?open=true&limit=200');

@@ -7,7 +7,7 @@ import {afterAll, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 import {PostgreSqlContainer, type StartedPostgreSqlContainer} from '@testcontainers/postgresql';
 import {PrismaClient} from '@prisma/client';
 import type {FastifyInstance} from 'fastify';
-import {OPEN_STATUSES} from '@watchfloor/contracts';
+import {OPEN_STATUSES, WORKSPACE_LIMITS} from '@watchfloor/contracts';
 import {buildApp, SESSION_COOKIE} from '../src/app.ts';
 import {auditLog, verifyAuditChain} from '../src/audit.ts';
 import type {ChangeEvent} from '../src/commands.ts';
@@ -112,7 +112,7 @@ describe('reading', () => {
     const items = list.json().items;
     expect(items.length).toBeGreaterThan(0);
     expect(items.map((h: {t: string}) => h.t)).toEqual([...items.map((h: {t: string}) => h.t)].sort().reverse());
-    expect((await new PrismaStore(db).workspace()).handovers.map(h => h.id)).toEqual(items.slice(0, 20).map((h: {id: number}) => h.id));
+    expect((await new PrismaStore(db).workspace()).handovers.map(h => h.id)).toEqual(items.slice(0, WORKSPACE_LIMITS.handovers).map((h: {id: number}) => h.id));
   });
 
   it('signing is audited with counts only, and the chain verifies', async () => {

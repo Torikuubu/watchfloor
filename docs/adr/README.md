@@ -19,3 +19,4 @@ change a decision, write a new record that supersedes it.
 | [0007](0007-background-jobs-deadlines-and-chat-delivery.md) | Background jobs, team response targets and Teams/Slack delivery | Accepted |
 | [0008](0008-azure-container-apps-entra-id-and-ci.md) | Hosting on Azure Container Apps, sign-in with Entra ID, CI on GitHub Actions | Accepted |
 | [0009](0009-rate-limits.md) | Rate limits | Accepted |
+| [0010](0010-roster-agents-and-history-on-the-server.md) | The roster, the agents and the incident history on the server | Accepted |
