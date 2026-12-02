@@ -172,7 +172,7 @@ Sizes are relative (S < M < L), not estimates in days.
 | API integration tests | Permissions per role per endpoint (generated from the permission matrix), audit rows written, optimistic locking, guards | Vitest + Testcontainers Postgres |
 | Migration tests | Every migration applies to an empty database and to the previous version with seed data | CI job |
 | UI tests | Today's harness for view logic; a few browser end-to-end flows (sign in, assign, add a note, sign a handover) | `node --test`, Playwright |
-| Security checks | Dependency audit, secret scanning, CSP and header check, the permission-matrix test as a merge gate | CI |
+| Security checks | Dependency audit, secret scanning, CSP and header check, the permission-matrix test as a merge gate (**all in CI**; the matrix is `apps/api/test/permissions.test.ts`) | CI |
 
 Tests and CI use synthetic data only and never call a real identity provider,
 Wazuh or chat service.
