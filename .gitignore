@@ -10,7 +10,7 @@ exports/
 *.ndjson
 *.log
 
-# Python (future backend)
+# Python (not used)
 __pycache__/
 *.pyc
 .venv/

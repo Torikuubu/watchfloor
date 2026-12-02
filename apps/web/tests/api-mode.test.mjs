@@ -1,0 +1,238 @@
+// The web app started from the API's workspace (API mode). Run with: npm test
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {worldFromWorkspace} from '../src/domain/workspace-map.js';
+import {wrapBundle} from '../scripts/build.mjs';
+import {load} from './harness.mjs';
+
+const plain = x => JSON.parse(JSON.stringify(x));
+const now = Date.now(), iso = t => new Date(t).toISOString();
+
+// A small workspace in the shape of packages/contracts Workspace
+function workspace(){
+  const base = {
+    title:'SSH brute force followed by successful login', severity:'high', status:'triage', priority:'P2', assignee:'Ama Owusu',
+    host:'srv-web-01', tactic:'Credential Access', help:false, alertCount:3, created:iso(now - 3600e3), updated:iso(now - 60e3), resolvedAt:null, source:'sample',
+    description:'Failed logins then a success', story:'', ip:'203.0.113.9', users:['svc-deploy'], systems:['srv-web-01'], escalation:null,
+    incidentType:'SSH brute force followed by successful login', rule:40112, level:12, ruleGroups:'sshd', technique:'T1110', techniqueName:'Brute Force',
+    ackAt:iso(now - 3000e3), respondAt:null, escalatedAt:null, escalatedBy:null, closure:null, completedSteps:['s1'],
+    notes:[{t:iso(now - 120e3), text:'Checked the proxy logs', by:'Ama Owusu'}],
+    timeline:[{t:iso(now - 3600e3), text:'Incident opened by correlation', by:'Correlation engine'}],
+    indicators:[{type:'IP address', value:'203.0.113.9', verdict:'Malicious', note:'', firstSeen:iso(now - 3600e3)}],
+    actions:[{id:'INC-90001-a0', kind:'Containment', text:'Block 203.0.113.9', state:'planned', by:null, changedAt:null}],
+    evidence:[], links:[], correlatedAlerts:[{alert:990001, t:iso(now - 3600e3), rule:5710, level:5, description:'sshd: failed', count:42, reason:'same source', agent:'srv-web-01', ip:'203.0.113.9'}],
+  };
+  return {
+    generatedAt:iso(now),
+    incidents:[{...base, id:'INC-90001'}, {...base, id:'INC-90002', assignee:'Nobody We Know', incidentType:'Unknown type', status:'resolved', resolvedAt:iso(now - 30e3),
+      closure:{reason:'tp_contained', lessons:'Patch it', by:'Ama Owusu', t:iso(now - 30e3)}}],
+    alerts:[{id:990001, t:iso(now - 3600e3), level:5, rule:5710, description:'sshd: failed', agent:'srv-web-01', ip:'203.0.113.9', tactic:'Credential Access', incident:'INC-90001', source:'sample'},
+      {id:990002, t:iso(now - 10e3), level:3, rule:5501, description:'PAM: session opened', agent:'vpn-gw-01', ip:'10.20.1.5', tactic:'', incident:null, source:'sample'}],
+    sources:[{name:'Sample data', kind:'sample', connected:true, description:'Generated demo data'}],
+  };
+}
+
+test('the workspace maps to the snapshot shape', () => {
+  const w = worldFromWorkspace(workspace(), {schemaVersion:2, analystId:n => (n === 'Ama Owusu' ? 'a1' : null), typeIndex:t => (t === 'Unknown type' ? 0 : 7)});
+  const [a, b] = w.incidents;
+  assert.equal(w.v, 2);
+  assert.equal(a.assignee, 'a1'); assert.equal(b.assignee, null, 'an unknown name does not become someone else');
+  assert.equal(a.tpl, 7); assert.equal(b.tpl, 0);
+  assert.equal(a.created, now - 3600e3, 'times become milliseconds');
+  assert.deepEqual(a.chain[0], {id:990001, t:now - 3600e3, rule:5710, level:5, desc:'sshd: failed', n:42, why:'same source', agent:'srv-web-01', ip:'203.0.113.9'});
+  assert.equal(b.closure.lessons, 'Patch it');
+  assert.equal(w.alerts[0].promoted, 'INC-90001'); assert.equal(w.alerts[1].promoted, false);
+});
+
+test('in API mode the app shows the API\'s incidents and alerts and saves nothing', () => {
+  const wf = load({boot:{mode:'api', workspace:workspace()}});
+  assert.equal(wf('API_MODE'), true);
+  assert.deepEqual(plain(wf('incidents').map(i => i.id)), ['INC-90001', 'INC-90002']);
+  const i = wf('incidents')[0];
+  assert.equal(wf('analystById')[i.assignee].name, 'Ama Owusu');
+  assert.equal(i.notes[0].text, 'Checked the proxy logs');
+  assert.equal(wf('alerts').length, 2);
+  // the server keeps the record: nothing goes to browser storage, and there is no "not saving" warning
+  assert.equal(wf('storageState').ok, true);
+  assert.equal(wf('saveWorldNow')(), true);
+  assert.equal(wf.storage.has('watchfloor:world'), false);
+});
+
+/* ---------- API mode: store actions become commands (ADR-0003), against a fake server */
+function withServer(respond){
+  const wf = load({boot:{mode:'api', me:{username:'admin.dev', name:'Ada Admin', role:{id:'admin', name:'Administrator'}, permissions:['incidents.view', 'incidents.update', 'incidents.assign', 'incidents.close']},
+    workspace:workspace()}});
+  const sent = [], toasts = [];
+  wf('globalThis').fetch = async (url, init) => { sent.push({url, method:init && init.method, body:init && init.body ? JSON.parse(init.body) : null}); return respond(url, init, sent.length); };
+  wf("toast = (t, b) => { globalThis.__toasts.push(t + ': ' + b); }");
+  wf('globalThis').__toasts = toasts;
+  return {wf, sent, toasts};
+}
+const reply = (status, body) => ({ok:status < 300, status, json:async () => body});
+// What the server would answer: the first workspace incident, with changes
+const serverCopy = changes => ({...workspace().incidents[0], ...changes});
+
+test('a change is sent as a command with the version it was based on, and nothing changes locally first', async () => {
+  const {wf, sent} = withServer(() => reply(200, serverCopy({version:5, notes:[{t:iso(now), text:'Checked the proxy logs', by:'Ama Owusu'}, {t:iso(now), text:'From the server', by:'Ada Admin'}]})));
+  const i = wf('incidents').find(x => x.id === 'INC-90001');
+  i.version = 4;
+  const p = wf('addNote')(i, '  From the server  ');
+  assert.equal(i.notes.length, 1, 'not added locally before the server answers');
+  assert.equal(await p, true);
+  assert.deepEqual(plain(sent), [{url:'/api/v1/incidents/INC-90001/commands', method:'POST', body:{expectedVersion:4, command:{type:'addNote', text:'From the server'}}}]);
+  assert.equal(i.version, 5, 'the same object now holds the server\'s copy');
+  assert.equal(i.notes.at(-1).text, 'From the server');
+});
+
+test('assigning sends the analyst\'s name; closing sends the reason and lessons', async () => {
+  const {wf, sent} = withServer(() => reply(200, serverCopy({version:2})));
+  const i = wf('incidents').find(x => x.id === 'INC-90001');
+  const lina = wf('ANALYSTS').find(a => a.name !== 'Ama Owusu');
+  await wf('assign')(i, lina.id);
+  await wf('closeIncident')(i, 'tp_contained', 'Patch the VPN');
+  assert.deepEqual(plain(sent.map(s => s.body.command)), [{type:'assign', assignee:lina.name}, {type:'close', reason:'tp_contained', lessons:'Patch the VPN'}]);
+});
+
+test('a conflict shows the other person\'s change and says so', async () => {
+  const {wf, toasts} = withServer(() => reply(409, {error:{code:'conflict', message:'stale'}, current:serverCopy({version:9, status:'contained'})}));
+  const i = wf('incidents').find(x => x.id === 'INC-90001');
+  assert.equal(await wf('setHelp')(i, true), false);
+  assert.equal(i.version, 9);
+  assert.equal(i.status, 'contained');
+  assert.match(toasts[0], /Someone else changed this incident first/);
+});
+
+test('a refused change explains why; an unreachable server says so', async () => {
+  const refused = withServer(() => reply(403, {error:{code:'forbidden', message:'Your role does not include "incidents.close".'}}));
+  assert.equal(await refused.wf('reopenIncident')(refused.wf('incidents')[1]), false);
+  assert.match(refused.toasts[0], /incidents\.close/);
+  const down = withServer(() => { throw new TypeError('Failed to fetch'); });
+  assert.equal(await down.wf('addNote')(down.wf('incidents')[0], 'x'), false);
+  assert.match(down.toasts[0], /could not be reached/);
+});
+
+test('reviewing a link sends one command for both incidents', async () => {
+  const {wf, sent} = withServer(() => reply(200, serverCopy({version:3})));
+  const [a, b] = wf('incidents');
+  assert.deepEqual(plain(wf('relReview')(a.id, b.id, 'confirmed', 'Same attacker IP')), {ok:true});
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(plain(sent.map(s => s.body.command)), [{type:'reviewLink', other:b.id, status:'confirmed', reason:'Same attacker IP'}]);
+});
+
+test('changes without a server command yet are refused, not made only in this page', () => {
+  const {wf, sent, toasts} = withServer(() => reply(200, {}));
+  const before = wf('incidents').length;
+  assert.equal(wf('addIncident')({id:'INC-1'}), null);
+  assert.equal(wf('incidents').length, before);
+  assert.equal(sent.length, 0);
+  assert.match(toasts[0], /not available with the API yet/);
+});
+
+test('in API mode the live simulation stays off', () => {
+  const api = load({boot:{mode:'api', workspace:workspace()}});
+  api('restartLive')();
+  assert.equal(api('liveTimer'), null);
+  const browser = load();
+  browser('restartLive')();
+  assert.notEqual(browser('liveTimer'), null, 'browser mode still simulates');
+});
+
+test('when the API cannot be reached the page says so and uses its own sample data', () => {
+  const wf = load({boot:{mode:'api', error:'HTTP 502'}});
+  assert.ok(wf('incidents').length > 5, 'falls back to the generated sample');
+  assert.match(wf('storageState').lastError, /could not be reached/);
+  assert.equal(wf('saveWorldNow')(), false);
+});
+
+test('browser mode is unchanged', () => {
+  const wf = load();
+  assert.equal(wf('API_MODE'), false);
+  assert.equal(wf('worldAdapter').name, 'browser');
+  assert.equal(wf('saveWorldNow')(), true);
+});
+
+test('only the API build talks to the API; the artifact never does', () => {
+  assert.doesNotMatch(wrapBundle("'use strict';\n", 'browser'), /fetch\(|\/api\/|\/auth\//);
+  assert.match(wrapBundle("'use strict';\n", 'api'), /getJson\('\/api\/v1\/me'\)/);
+  assert.throws(() => wrapBundle('', 'other'), /Unknown data mode/);
+  // 'use strict' stays the first statement of the app function, so the app is strict in both modes
+  assert.match(wrapBundle("'use strict';\nx", 'api'), /const start = WF_BOOT => \{\n'use strict';/);
+});
+
+/* ---------- The API-mode loader (scripts/api-loader.js), run against a fake browser */
+import vm from 'node:vm';
+import fs from 'node:fs';
+const LOADER = fs.readFileSync(new URL('../scripts/api-loader.js', import.meta.url), 'utf8');
+
+async function runLoader({search = '', hash = '#incidents', responses}){
+  const calls = [], started = [], replaced = [];
+  let gate = null;
+  const el = tag => ({tag, textContent:'', className:'', type:'', children:[], addEventListener(){}, append(...c){ this.children.push(...c); }});
+  const ctx = {
+    URLSearchParams, encodeURIComponent, Promise, Error, Object, String, console:{error(){}},
+    location:{search, hash, replace:u => replaced.push(u)},
+    document:{title:'', createElement:el, body:{replaceChildren:b => { gate = b; }}},
+    fetch:url => { calls.push(url); const r = responses[url]; if (r instanceof Error) return Promise.reject(r);
+      return Promise.resolve({ok:r.status < 300, status:r.status, json:() => Promise.resolve(r.body)}); },
+    start:b => started.push(b),
+  };
+  vm.runInNewContext(LOADER, ctx);
+  await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+  const text = gate ? gate.children.map(c => c.textContent).join(' | ') : null;
+  return {calls, started, replaced, text, title:ctx.document.title};
+}
+const ME = {id:'u1', username:'analyst.dev', name:'Alex Analyst', role:{id:'l2', name:'SOC analyst (L2)'}, permissions:['incidents.view']};
+
+test('loader: signed in with a role loads the workspace and starts the app', async () => {
+  const r = await runLoader({responses:{'/api/v1/me':{status:200, body:ME}, '/api/v1/workspace':{status:200, body:{incidents:[]}}}});
+  assert.deepEqual(r.calls, ['/api/v1/me', '/api/v1/workspace']);
+  assert.equal(r.started.length, 1);
+  assert.equal(r.started[0].me.username, 'analyst.dev');
+});
+
+test('loader: not signed in goes to sign-in and comes back to the same screen', async () => {
+  const r = await runLoader({responses:{'/api/v1/me':{status:401, body:{}}}});
+  assert.deepEqual(r.replaced, ['/auth/login?returnTo=%2F%23incidents']);
+  assert.equal(r.started.length, 0);
+});
+
+test('loader: after signing out or a failed sign-in it does not loop back to the provider', async () => {
+  const out = await runLoader({search:'?signedout=1', responses:{'/api/v1/me':{status:401, body:{}}}});
+  assert.deepEqual(out.replaced, []);
+  assert.match(out.text, /^Signed out/);
+  const failed = await runLoader({search:'?signin=expired', responses:{'/api/v1/me':{status:401, body:{}}}});
+  assert.deepEqual(failed.replaced, []);
+  assert.match(failed.text, /took too long/);
+});
+
+test('loader: text from the address bar is never shown as given', async () => {
+  const r = await runLoader({search:'?signin=%3Cimg%20src%3Dx%3E', responses:{'/api/v1/me':{status:401, body:{}}}});
+  assert.doesNotMatch(r.text, /img/);
+  assert.match(r.text, /unknown problem/);
+});
+
+test('loader: a person with no role sees why, and nothing is loaded', async () => {
+  const r = await runLoader({responses:{'/api/v1/me':{status:200, body:{...ME, role:null, permissions:[]}}}});
+  assert.deepEqual(r.calls, ['/api/v1/me']);
+  assert.equal(r.started.length, 0);
+  assert.match(r.text, /No role yet .*analyst\.dev.*Sign out/);
+});
+
+test('loader: an unreachable API starts the app in its error state', async () => {
+  const r = await runLoader({responses:{'/api/v1/me':new TypeError('Failed to fetch')}});
+  assert.equal(r.started.length, 1);
+  assert.match(r.started[0].error, /Failed to fetch/);
+});
+
+test('in API mode the screen uses the server\'s permissions for the signed-in person', () => {
+  const viewer = {...ME, role:{id:'viewer', name:'Read-only viewer'}, permissions:['incidents.view', 'reports.view']};
+  const wf = load({boot:{mode:'api', me:viewer, workspace:workspace()}, storage:{access:{roles:[{id:'viewer', name:'Read-only viewer', perms:['admin.users']}]}}});
+  assert.equal(wf('can')('incidents.view'), true);
+  assert.equal(wf('can')('admin.users'), false, 'a role edited in this browser does not widen what the screen offers');
+  assert.equal(wf('can')('incidents.update'), false);
+  assert.equal(wf('me')().username, 'analyst.dev');
+  const before = wf.storage.get('watchfloor:access');
+  wf('saveAccess')();
+  assert.equal(wf.storage.get('watchfloor:access'), before, 'nothing about the signed-in person is written to browser storage');
+  assert.doesNotMatch(before, /analyst\.dev/);
+});

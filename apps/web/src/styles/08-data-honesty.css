@@ -1,0 +1,16 @@
+/* ---------- simulated-data banner and chip */
+.sim-banner{display:flex;align-items:flex-start;gap:10px;padding:9px 24px;padding-right:max(24px,env(safe-area-inset-right,0px));background:color-mix(in srgb,var(--med) 10%,var(--surface));border-bottom:1px solid color-mix(in srgb,var(--med) 35%,var(--line));font-size:12.5px;color:var(--muted);line-height:1.45}
+.sim-banner svg{width:16px;height:16px;color:var(--med);margin-top:1px}
+.sim-banner b{color:var(--fg);font-weight:600}
+.sim-banner span{flex:1;min-width:0;max-width:110ch}
+.sim-banner .link-btn{margin-left:auto;white-space:nowrap}
+button.demo-chip{background:none;cursor:pointer;font-family:inherit}
+button.demo-chip:hover{background:color-mix(in srgb,var(--med) 12%,transparent)}
+.sample-tag{display:inline-flex;align-items:center;font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--med);border:1px dashed color-mix(in srgb,var(--med) 55%,transparent);border-radius:5px;padding:1px 6px;white-space:nowrap}
+@media (max-width:880px){ .sim-banner{padding-inline:16px} }
+
+/* API mode: the page shown instead of the app when signed out or without a role (scripts/api-loader.js) */
+.wf-gate{max-width:440px;margin:18vh auto 0;padding:28px;border:1px solid var(--line);border-radius:14px;background:var(--surface);display:flex;flex-direction:column;gap:12px}
+.wf-gate h1{margin:0;font-size:20px}
+.wf-gate p{margin:0;color:var(--muted);line-height:1.5}
+.wf-gate .btn{align-self:flex-start}

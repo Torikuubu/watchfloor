@@ -36,6 +36,58 @@ and do not deploy it where people could mistake it for an access-controlled tool
 | Analyst terminal | A fixed command registry over sample data: no shell, no `eval`, no network. Each command declares the permission it needs and the interpreter checks it before running; commands that change data need `--yes`, response actions go through the two-person automation approval, and operating-system or response words are refused with guidance. Output is written with `textContent`. Every command (and every denied attempt) goes to the audit log, with anything that looks like a password, token or key masked. | `src/js/32-terminal.js`, `32b-terminal-ui.js` |
 | Code execution | No `eval`, `new Function` or string timers in the app code. (The test harness uses `eval` only to read app internals in Node.) | — |
 
+## 2a. The API today (phases 2 to 4: sign-in, permissions, incident writes)
+
+Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
+
+- **Sign-in** through OpenID Connect (authorization code + PKCE, `state`, `nonce`,
+  ID token verified). Locally against Keycloak in `compose.yaml` with synthetic users
+  (`infra/keycloak/`). Plain http to the provider is refused unless it is on this computer.
+- **Accounts** are identified by issuer + subject. A first sign-in creates an account
+  with **no role**; the page then says so and loads nothing. The first administrator
+  comes from `BOOTSTRAP_ADMIN_USERNAME`, once, only while no active administrator exists.
+- **Sessions** are server-side: a random 256-bit ID in a `__Host-wf_session` cookie
+  (`HttpOnly`, `Secure`, `SameSite=Strict`); only its SHA-256 hash is stored. Idle
+  timeout 30 minutes, absolute 12 hours; disabling a user ends their sessions.
+  Sign-in state is one-use (replay and tampered `state` are refused, tested).
+- **Permissions** are checked by the API on every data route: no session is 401,
+  missing permission is 403. A test covers every route for every role, a
+  newcomer with no role and a signed-out visitor. In API mode the web page
+  uses the server's permissions for the signed-in person, not browser-side roles.
+- **Sign-out** is a `POST` that must carry the app's own `Origin` header. It ends the
+  Watchfloor session, then sends the browser to the identity provider's end-session
+  page (RP-initiated logout), so the provider forgets the sign-in too and the next
+  sign-in asks for the password again (tested against Keycloak). No ID token is kept,
+  so the provider asks once to confirm signing out.
+- **Audit** (`AuditEvent`): sign-ins, failures, sign-outs, account creation and the
+  bootstrap grant. Append-only by database trigger (`UPDATE`, `DELETE` and
+  `TRUNCATE` are rejected) and hash-chained; `verifyAuditChain` detects an edit
+  even by someone who disables the trigger (tested). No tokens, codes or session IDs.
+- **Incident writes** ([ADR-0003](adr/0003-incident-commands-locking-live-updates.md)):
+  one command endpoint per incident and one to create incidents, same-origin only.
+  Each command needs its own permission (the same as the web app's buttons) and the
+  server applies the same rules (open incident, closing reason and lessons learned,
+  escalation only to L3/Lead/Hunt analysts on the roster, evidence dates). Optimistic
+  locking: a stale version gets 409 with the current incident; three simultaneous
+  writers on one version give exactly one success (tested). Every change is audited
+  with non-text values only; notes, lessons learned and evidence text never enter the
+  audit log (tested).
+- **Live updates** (`GET /api/v1/events`, server-sent events) need `incidents.view`
+  and carry only incident IDs and versions. The session is re-checked every 30 seconds
+  without counting as activity, so an open tab does not keep a session alive.
+  The event bus is in-process: one API instance until phase 6.
+- **Validation and logs**: the dev server forwards reads, sign-out and incident
+  changes only. Every query, body and response is validated against `packages/contracts`;
+  errors never repeat what was sent; `authorization`, `cookie`, `set-cookie` and the
+  callback's `code` and `state` are redacted from logs.
+- **Loopback only**: `API_HOST` must still be a loopback address until deployment
+  hardening (phase 6). The database holds only synthetic sample data.
+
+Known gaps, deliberately later:
+- No rate limit on `/auth/login` and `/auth/callback` yet (phase 6).
+- Users and roles are not yet managed through the API (phase 4); an administrator
+  assigns roles in the database for now.
+
 ## 3. Design for a real deployment
 
 The frontend stays almost as it is. Everything that needs trust moves to a
@@ -119,9 +171,9 @@ Watchfloor API  ── RBAC check on every request ── append-only audit
 
 ## 4. Before connecting real data — checklist
 
-- [ ] Backend with OIDC sign-in and server sessions is in place
-- [ ] Every API endpoint checks a permission; tests prove a viewer cannot write
-- [ ] Audit table is append-only and shipped off the box
+- [x] Backend with OIDC sign-in and server sessions is in place (phase 3)
+- [x] Every API endpoint checks a permission; tests prove a viewer cannot write (phases 3 and 4)
+- [ ] Audit table is append-only and shipped off the box (append-only and hash-chained done; shipping off the box is phase 6)
 - [ ] Credentials are in a vault; the browser holds none
 - [ ] CSP and security headers are set; SRI hashes verified (`node scripts/sri.mjs`)
 - [ ] Simulated-data banners are replaced by a clear data-source indicator showing the real connection state

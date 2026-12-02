@@ -12,40 +12,82 @@ see at a glance who is handling what and who needs help.
 
 ## Run it
 
-Requires Node.js 22 or later. Install the one dev dependency (esbuild, pinned) first:
+Requires Node.js 22 or later, pnpm 10 (`corepack enable pnpm`, or
+`corepack enable pnpm --install-directory "%APPDATA%
+pm"` without admin rights) and,
+for the API, Docker. Run everything from the repository root.
 
 ```sh
-npm install      # once, and after package.json changes
-npm run dev      # builds, serves http://127.0.0.1:5173 and rebuilds when src/ changes
-npm run build    # writes dist/index.html (standalone page) and dist/artifact.html
-npm test         # unit tests (Node's built-in test runner)
-npm run check    # build + syntax check + unit tests: run before every commit
-npm run sri      # re-check the Subresource Integrity hashes of the CDN scripts
+pnpm install     # once, and after any package.json changes
+pnpm dev         # web app: builds, serves http://127.0.0.1:5173, rebuilds on change
+pnpm build       # web app: dist/index.html (standalone page) and dist/artifact.html
+pnpm check       # every package: type checks, builds and unit tests. Run before every commit
+pnpm sri         # re-check the Subresource Integrity hashes of the CDN scripts
 ```
 
+The web app still runs on its own, in the browser, on simulated data. The API is
+phases 2 and 3 of the [full-stack plan](docs/full-stack-plan.md): read-only, sample data,
+reachable from this computer only, with real sign-in through a local Keycloak
+([ADR-0002](docs/adr/0002-sign-in-sessions-and-roles.md)).
+
+```sh
+docker compose up -d                                # PostgreSQL 16 (127.0.0.1:54329) and Keycloak (127.0.0.1:8080), dev-only credentials
+cp apps/api/.env.example apps/api/.env              # once; .env is never committed
+pnpm --filter @watchfloor/api run db:migrate        # apply the committed migrations
+pnpm --filter @watchfloor/api run db:seed           # load the synthetic sample fixture
+pnpm --filter @watchfloor/api dev                   # http://127.0.0.1:8787/api/v1/health
+pnpm --filter @watchfloor/api test:integration      # throwaway PostgreSQL and Keycloak containers, real sign-ins
+pnpm dev:api-mode                                   # web app with sign-in, reading incidents and alerts from the API
+```
+
+Sign in at http://127.0.0.1:5173 with a synthetic user from `infra/keycloak/` (password
+`dev-only-password`). `admin.dev` becomes the first administrator; anyone else signs in
+with no role until an administrator assigns one, for now in the database:
+
+```sh
+docker compose exec postgres psql -U watchfloor -c "UPDATE \"User\" SET \"roleId\" = 'l2' WHERE username = 'analyst.dev';"
+```
+
+In API mode (`pnpm dev:api-mode`, http://127.0.0.1:5173) the page first loads
+`/api/v1/workspace` through the dev server and starts with it: incidents and alerts
+come from the database and every change to an incident is sent to the API, which
+checks it, stores it and tells other open pages (live updates). Someone else's change
+to the same incident first is shown instead of being overwritten. Agents, people,
+analytics history and automation still use the page's own sample data, and the live
+simulation is off; promoting alerts and agent incidents wait for phase 5. If the API is not running the page says so
+in red and falls back to its own sample data. The published artifact is always the
+self-contained browser build.
+
+Sign-in: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`. Endpoints (all `GET`, under
+`/api/v1`, signed in unless noted): `health` (public), `me`, `data-sources`, `workspace`,
+`incidents` (`?open=true&severity=critical,high&status=…&limit=…&cursor=…`),
+`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `events` (live updates). Writes (same origin only):
+`POST /api/v1/incidents` and `POST /api/v1/incidents/:id/commands` ([ADR-0003](docs/adr/0003-incident-commands-locking-live-updates.md)). Request and response
+shapes are in `packages/contracts`.
+
 `dist/index.html` is a single self-contained page. Open it directly or host it on
-any static host (for GitHub Pages, publish the `dist/` folder from a workflow).
+any static host.
 
 ## Project layout
 
 ```text
-src/index.html     page template (markup only) with build markers
-src/styles/*.css   styles, concatenated in file-name order
-src/domain/*.js    pure logic as ES modules (formatting, validation, statistics, shift arithmetic,
-                   terminal parsing and redaction, relationship graph and map layout);
-                   no DOM or app state, imported directly by tests, shared with the API later
-src/js/*.js        application code, concatenated in file-name order inside one
-                   private scope (an IIFE), so nothing leaks into globals; every
-                   src/domain export is available there by name
-scripts/build.mjs  the build: esbuild bundles src/domain, then the src/js files are concatenated
-scripts/dev.mjs    local dev server with rebuild on change
-scripts/sri.mjs    checks the CDN script hashes in src/index.html
-tests/             unit tests; domain.test.mjs imports src/domain directly, harness.mjs loads
-                   the real app code into Node with a stub DOM
-docs/              improvement plan, security model, analytics data model, relationship map model,
-                   second-stage review (review-2.md), architecture notes, the full-stack plan
-                   and architecture decision records (docs/adr)
-dist/              build output (not committed)
+apps/web/            the web app (vanilla JS, one page, runs on its own)
+  src/index.html     page template (markup only) with build markers
+  src/styles/*.css   styles, concatenated in file-name order
+  src/domain/*.js    pure logic as ES modules (formatting, validation, statistics, shift
+                     arithmetic, terminal parsing and redaction, relationship graph and layout)
+  src/js/*.js        application code, concatenated in file-name order in one private scope;
+                     07c-incident-store.js is the only code that changes incidents and alerts
+  scripts/           build (esbuild + concatenation), dev server, SRI check, sample export
+  tests/             unit tests (node --test); harness.mjs loads the real app with a stub DOM
+apps/api/            the API (TypeScript, Fastify, Prisma)
+  src/               app.ts routes, db.ts PostgreSQL store, config.ts environment
+  prisma/            schema, committed migrations, seed and the synthetic sample fixture
+  test/              unit tests and *.integration.test.ts (Testcontainers)
+packages/contracts/  zod schemas for every request and response; no I/O
+docs/                plans, security model, data models, reviews and ADRs (docs/adr)
+compose.yaml         local PostgreSQL and Keycloak for development
+infra/keycloak/      the local sign-in realm: synthetic users, development-only passwords
 ```
 
 The numeric prefix on each file sets its load order. Data files (`03`–`06`) come

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">
+<title>Watchfloor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
+<!-- build:styles -->
+</head>
+<body>
+
+<div class="app" id="app">
+  <aside class="rail" id="rail" aria-label="Main navigation">
+    <button class="rail-toggle" id="railToggle" aria-label="Collapse sidebar" title="Collapse sidebar ( [ )"><svg class="i" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="var(--accent)"/><path d="M7 22a9 9 0 0118 0" stroke="var(--accent-ink)" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M11.5 22a4.5 4.5 0 019 0" stroke="var(--accent-ink)" stroke-width="2.4" fill="none" stroke-linecap="round"/><circle cx="16" cy="22" r="1.9" fill="var(--accent-ink)"/><path d="M16 9v3" stroke="var(--accent-ink)" stroke-width="2.4" stroke-linecap="round"/></svg>
+      <div class="brand-name">Watchfloor<small>SOC operations</small></div>
+    </div>
+    <nav class="nav" id="nav">
+      <div class="nav-label">Monitor</div>
+      <a href="#overview" data-view="overview"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span>Overview</span></a>
+      <a href="#alerts" data-view="alerts" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg><span>Alerts</span><em class="count" id="navAlerts" style="font-style:normal">0</em></a>
+      <a href="#agents" data-view="agents" data-perm="agents.view"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="1.5"/><rect x="3" y="13" width="18" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></svg><span>Agent health</span><em class="count" id="navAgents" style="font-style:normal">0</em></a>
+      <a href="#coverage" data-view="coverage" data-perm="coverage.view"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/></svg><span>Detection coverage</span></a>
+      <div class="nav-label">Respond</div>
+      <a href="#incidents" data-view="incidents" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6l8-3z"/><path d="M12 8v5M12 16.5v.3"/></svg><span>Incidents</span><em class="count hot" id="navInc" style="font-style:normal">0</em></a>
+      <a href="#approvals" data-view="approvals" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 3v3h8V3M8.5 13l2.5 2.5 4.5-5"/></svg><span>Approvals</span><em class="count hot" id="navApprovals" style="font-style:normal" hidden>0</em></a>
+      <a href="#playbooks" data-view="playbooks" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2V5z"/><path d="M4 19a2 2 0 012-2h13M9 7h6"/></svg><span>Playbooks &amp; automation</span></a>
+      <div class="nav-label">Investigate</div>
+      <a href="#hunt" data-view="hunt" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M20 20l-5.2-5.2M10.5 7.5v6M7.5 10.5h6"/></svg><span>Threat hunting</span></a>
+      <a href="#relmap" data-view="relmap" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="7" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8.3 7l7.3.4M7.3 8.2l3.6 7.6M16.9 9.3l-3.7 6.6"/></svg><span>Relationship map</span></a>
+      <a href="#terminal" data-view="terminal" data-perm="terminal.use"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M12 15h5"/></svg><span>Analyst terminal</span></a>
+      <a href="#intel" data-view="intel" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></svg><span>Threat intelligence</span></a>
+      <div class="nav-label">Shift</div>
+      <a href="#team" data-view="team" data-perm="team.view"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.6c2.4.2 4 1.8 4.6 4.4"/></svg><span>Team &amp; shift</span></a>
+      <a href="#handover" data-view="handover" data-perm="incidents.view"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/></svg><span>Shift handover</span></a>
+      <a href="#floor" data-view="floor" data-perm="floor.view"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h6M15 10h6M9 4v6M15 4v6M7 15h3M14 15h3"/></svg><span>Analyst floor</span></a>
+      <a href="#" data-action="wall" data-perm="floor.view"><svg class="i" viewBox="0 0 24 24"><rect x="2.5" y="4" width="19" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg><span>Wall display</span></a>
+      <div class="nav-label">Report</div>
+      <a href="#analytics" data-view="analytics" data-perm="analytics.view"><svg class="i" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Analytics</span></a>
+      <a href="#reports" data-view="reports" data-perm="reports.view"><svg class="i" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 17v-3M12 17v-6M15 17v-4"/></svg><span>Reports</span></a>
+      <div class="nav-label">Admin</div>
+      <a href="#access" data-view="access" data-perm="admin.users"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5 1.3 0 2.5.3 3.5.9"/><path d="M18 12.5l3.2 1.3v2.7c0 2-1.4 3.7-3.2 4.3-1.8-.6-3.2-2.3-3.2-4.3v-2.7l3.2-1.3z"/></svg><span>Users &amp; roles</span></a>
+      <a href="#preferences" data-view="preferences"><svg class="i" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Preferences</span></a>
+    </nav>
+    <div class="rail-foot">
+      <button type="button" class="conn" id="simToggle" aria-controls="simBanner" data-tip="Every incident, alert, agent and person in Watchfloor is made-up sample data. No live data source is connected. Click to show or hide the explanation."><i class="dot sim" id="connDot"></i><div class="txt"><b>Simulated data</b><span id="connTxt">No live data source connected</span></div></button>
+      <div class="save-state" id="saveState" role="status" hidden></div>    </div>
+  </aside>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn ghost menu-btn" id="menuBtn" aria-label="Open menu" title="Open menu"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <button class="back-btn" id="backBtn" hidden></button>
+      <div class="page-title"><h1 id="pageTitle">Overview</h1><p id="pageSub">Shift status at a glance</p></div>
+      <label class="search" for="globalSearch"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="globalSearch" placeholder="Search incidents, hosts, IPs, rule IDs" autocomplete="off"><kbd>/</kbd></label>
+      <div class="shift" id="shiftChip"></div>
+      <button class="icon-btn" id="themeBtn" aria-label="Switch theme" title="Switch theme"></button>
+      <button class="icon-btn" id="bellBtn" aria-label="Notifications"><svg class="i" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1112 0v5l1.5 2h-15L6 16z"/><path d="M10 20a2 2 0 004 0"/></svg><span class="badge-dot" id="bellCount" hidden>0</span></button>
+      <button class="me-btn" id="profileBtn" aria-haspopup="true" aria-expanded="false" aria-label="Your profile"></button>
+    </header>
+    <div class="preview-bar" id="previewBar" hidden></div>
+    <div class="sim-banner" id="simBanner" role="note">
+      <svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.5"/></svg>
+      <span><b>Simulated data.</b> Every incident, alert, agent, person and chart here is made-up sample data for demonstration. No live security data source is connected, and nothing on screen reflects real telemetry.</span>
+      <button class="link-btn" id="simBannerHide" type="button">Hide</button>
+    </div>
+
+    <main class="content" id="content">
+      <section class="view" id="view-overview"></section>
+      <section class="view" id="view-incidents" hidden></section>
+      <section class="view" id="view-alerts" hidden></section>
+      <section class="view" id="view-floor" hidden style="height:100%"></section>
+      <section class="view" id="view-team" hidden></section>
+      <section class="view" id="view-preferences" hidden></section>
+      <section class="view" id="view-access" hidden></section>
+      <section class="view" id="view-agents" hidden></section>
+      <section class="view" id="view-handover" hidden></section>
+      <section class="view" id="view-coverage" hidden></section>
+      <section class="view" id="view-approvals" hidden></section>
+      <section class="view" id="view-playbooks" hidden></section>
+      <section class="view" id="view-case" hidden></section>
+      <section class="view" id="view-intel" hidden></section>
+      <section class="view" id="view-hunt" hidden></section>
+      <section class="view" id="view-reports" hidden></section>
+      <section class="view" id="view-terminal" hidden></section>
+      <section class="view" id="view-relmap" hidden></section>
+      <section class="view" id="view-analytics" hidden></section>
+      <section class="view" id="view-noaccess" hidden></section>
+    </main>
+    <section class="term-dock" id="termDock" hidden aria-label="Analyst terminal panel"></section>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<aside class="drawer" id="drawer" aria-label="Incident details"></aside>
+<div class="pop" id="notifPop" hidden></div>
+<div class="pop" id="profilePop" hidden role="dialog" aria-label="Profile"></div>
+<div class="wall" id="wall" hidden role="dialog" aria-modal="true" aria-label="Wall display">
+  <div class="wall-stage" id="wallStage"><button class="btn sm wall-exit" id="wallExit">Exit wall display</button></div>
+  <aside class="wall-side" id="wallSide"></aside>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<!-- Subresource Integrity: the browser refuses these files if the CDN serves anything else. Recompute with scripts/sri.mjs when upgrading. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js" integrity="sha384-wagZhIFgY4hD+7awjQjR4e2E294y6J2HSnd8eTNc15ZubTeQeVRZwhQJ+W6hnBsf" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<!-- build:scripts -->
+</body>
+</html>

@@ -1,0 +1,130 @@
+{
+  "realm": "watchfloor",
+  "enabled": true,
+  "displayName": "Watchfloor (local development)",
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": false,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "bruteForceProtected": true,
+  "accessTokenLifespan": 300,
+  "clients": [
+    {
+      "clientId": "watchfloor",
+      "name": "Watchfloor",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "dev-only-client-secret",
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:5173/auth/callback",
+        "http://127.0.0.1:8787/auth/callback"
+      ],
+      "webOrigins": [
+        "http://127.0.0.1:5173"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://127.0.0.1:5173/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "admin.dev",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Ada",
+      "lastName": "Admin",
+      "email": "admin.dev@watchfloor.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "manager.dev",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Mina",
+      "lastName": "Manager",
+      "email": "manager.dev@watchfloor.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "analyst.dev",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Alex",
+      "lastName": "Analyst",
+      "email": "analyst.dev@watchfloor.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "viewer.dev",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Vic",
+      "lastName": "Viewer",
+      "email": "viewer.dev@watchfloor.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "newcomer.dev",
+      "enabled": true,
+      "emailVerified": true,
+      "firstName": "Nia",
+      "lastName": "Newcomer",
+      "email": "newcomer.dev@watchfloor.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "disabled.dev",
+      "enabled": false,
+      "emailVerified": true,
+      "firstName": "Dan",
+      "lastName": "Disabled",
+      "email": "disabled.dev@watchfloor.test",
+      "credentials": [
+        {
+          "type": "password",
+          "value": "dev-only-password",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

@@ -4,17 +4,16 @@
   "private": true,
   "description": "SOC operations platform prototype running on simulated sample data.",
   "type": "module",
+  "packageManager": "pnpm@10.12.1",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "build": "node scripts/build.mjs",
-    "test": "node --test \"tests/*.test.mjs\"",
-    "check": "node scripts/build.mjs --check && node --test \"tests/*.test.mjs\"",
-    "dev": "node scripts/dev.mjs",
-    "sri": "node scripts/sri.mjs"
-  },
-  "devDependencies": {
-    "esbuild": "0.25.5"
+    "check": "pnpm -r --workspace-concurrency=1 run check",
+    "test": "pnpm -r run test",
+    "build": "pnpm --filter @watchfloor/web run build",
+    "dev": "pnpm --filter @watchfloor/web run dev",
+    "sri": "pnpm --filter @watchfloor/web run sri",
+    "dev:api-mode": "pnpm --filter @watchfloor/web run dev:api"
   }
 }

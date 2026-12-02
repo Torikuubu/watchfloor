@@ -1,0 +1,21 @@
+{
+  "name": "@watchfloor/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Request and response schemas shared by the Watchfloor API and web app. Schemas and types only: no I/O.",
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "check": "tsc -p tsconfig.json && vitest run"
+  },
+  "dependencies": {
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "typescript": "5.8.3",
+    "vitest": "3.2.4"
+  }
+}

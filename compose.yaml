@@ -1,0 +1,41 @@
+# Local development database. Not for production: the credentials below are
+# development-only and the port is bound to this computer (127.0.0.1) only.
+#   docker compose up -d        start PostgreSQL
+#   docker compose down         stop it (data is kept in the named volume)
+#   docker compose down -v      stop it and delete the data
+services:
+  postgres:
+    image: postgres:16.9-alpine
+    environment:
+      POSTGRES_USER: watchfloor
+      POSTGRES_PASSWORD: watchfloor-dev-only
+      POSTGRES_DB: watchfloor
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - watchfloor-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U watchfloor -d watchfloor"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  # Local identity provider for sign-in (ADR-0002). Synthetic users from infra/keycloak/watchfloor-realm.json;
+  # admin console at http://127.0.0.1:8080 (admin / dev-only-admin). Development only.
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.2.5
+    command: ["start-dev", "--import-realm", "--http-port=8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: dev-only-admin
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && grep -q UP <&3"]
+      interval: 5s
+      timeout: 5s
+      retries: 40
+volumes:
+  watchfloor-pg:

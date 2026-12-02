@@ -1,0 +1,279 @@
+/* Watchfloor API contracts (version 1).
+   Every request and response the API accepts or returns is described here, and
+   both the API and the web app validate against these schemas. Changing a field
+   is a contract change: prefer adding; removing or renaming needs a new version.
+   Times are ISO 8601 strings in UTC. */
+import {z} from 'zod';
+
+/* ---------- Vocabulary (same values as the web app) */
+export const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const;
+export const STATUSES = ['new', 'triage', 'in_progress', 'contained', 'resolved', 'false_positive'] as const;
+export const OPEN_STATUSES = ['new', 'triage', 'in_progress', 'contained'] as const;
+export const PRIORITIES = ['P1', 'P2', 'P3', 'P4'] as const;
+// Where a record came from. "sample" is generated demo data; "live" will be a real source such as Wazuh.
+export const SOURCES = ['sample', 'live'] as const;
+
+export const Severity = z.enum(SEVERITIES);
+export const Status = z.enum(STATUSES);
+export const Priority = z.enum(PRIORITIES);
+export const Source = z.enum(SOURCES);
+export const IncidentId = z.string().regex(/^INC-\d{1,8}$/, 'An incident ID looks like INC-1234');
+export const Timestamp = z.string().datetime({offset: true});
+
+/* ---------- Permissions and roles (ADR-0002). The API checks these on every request;
+   the web app uses the same list to show or hide controls. */
+export const PERMISSIONS = [
+  'incidents.view', 'incidents.create', 'incidents.assign', 'incidents.update', 'incidents.close', 'terminal.use',
+  'agents.view', 'coverage.view', 'reports.view', 'analytics.view', 'analytics.people',
+  'floor.view', 'team.view', 'floor.manage', 'handover.write', 'playbooks.manage', 'automation.approve',
+  'settings.sla', 'settings.integrations', 'settings.notifications', 'admin.users',
+] as const;
+export const Permission = z.enum(PERMISSIONS);
+export type Permission = z.infer<typeof Permission>;
+const ALL = [...PERMISSIONS];
+export const DEFAULT_ROLES = [
+  {id: 'admin', name: 'Administrator', description: 'Full access, including users, roles and the Wazuh connection.', permissions: ALL, locked: true},
+  {id: 'manager', name: 'SOC manager', description: 'Runs the shift: assigns work, sets SLA targets and manages seating.',
+    permissions: ALL.filter(p => p !== 'admin.users' && p !== 'settings.integrations'), locked: false},
+  {id: 'l3', name: 'Incident responder (L3)', description: 'Owns serious incidents and can hand work to others.', locked: false,
+    permissions: ['incidents.view', 'analytics.view', 'terminal.use', 'incidents.create', 'incidents.assign', 'incidents.update', 'incidents.close', 'agents.view',
+      'coverage.view', 'floor.view', 'team.view', 'handover.write', 'playbooks.manage', 'reports.view', 'automation.approve']},
+  {id: 'l2', name: 'SOC analyst (L2)', description: 'Investigates and closes incidents.', locked: false,
+    permissions: ['incidents.view', 'analytics.view', 'terminal.use', 'incidents.create', 'incidents.update', 'incidents.close', 'agents.view', 'coverage.view',
+      'floor.view', 'team.view', 'handover.write']},
+  {id: 'l1', name: 'Triage analyst (L1)', description: 'Triages alerts, opens incidents and escalates.', locked: false,
+    permissions: ['incidents.view', 'terminal.use', 'incidents.create', 'incidents.update', 'agents.view', 'floor.view']},
+  {id: 'viewer', name: 'Read-only viewer', description: 'Sees dashboards and incidents but cannot change anything.', locked: false,
+    permissions: ['incidents.view', 'analytics.view', 'agents.view', 'coverage.view', 'floor.view', 'team.view', 'reports.view']},
+] as const satisfies readonly {id: string; name: string; description: string; permissions: readonly Permission[]; locked: boolean}[];
+
+/* ---------- The signed-in person (GET /api/v1/me) */
+export const Me = z.object({
+  id: z.string(),
+  username: z.string(),
+  name: z.string(),
+  role: z.object({id: z.string(), name: z.string()}).nullable(), // null: signed in, but no role assigned yet
+  permissions: z.array(Permission),
+});
+export type Me = z.infer<typeof Me>;
+
+// POST /auth/logout: where the browser goes next (the identity provider's end-session page, which returns to the app)
+export const SignOutResult = z.object({redirect: z.string().url()});
+export type SignOutResult = z.infer<typeof SignOutResult>;
+
+/* ---------- Errors: every non-2xx response has this body */
+export const ErrorBody = z.object({
+  error: z.object({
+    code: z.enum(['bad_request', 'unauthorized', 'forbidden', 'not_found', 'conflict', 'rate_limited', 'internal']),
+    message: z.string(),
+  }),
+});
+export type ErrorBody = z.infer<typeof ErrorBody>;
+
+/* ---------- Health */
+export const Health = z.object({
+  status: z.enum(['ok', 'degraded']),
+  database: z.enum(['up', 'down']),
+  version: z.string(),
+});
+export type Health = z.infer<typeof Health>;
+
+/* ---------- Data sources: drives the "simulated data" banner from the server, not from page code */
+export const DataSource = z.object({
+  name: z.string(),
+  kind: Source,
+  connected: z.boolean(),
+  description: z.string(),
+});
+export const DataSourceList = z.object({items: z.array(DataSource)});
+export type DataSource = z.infer<typeof DataSource>;
+
+/* ---------- Incidents */
+export const IncidentSummary = z.object({
+  id: IncidentId,
+  title: z.string(),
+  severity: Severity,
+  status: Status,
+  priority: Priority,
+  assignee: z.string().nullable(),
+  host: z.string(),
+  tactic: z.string(),
+  help: z.boolean(),
+  alertCount: z.number().int().nonnegative(),
+  created: Timestamp,
+  updated: Timestamp,
+  resolvedAt: Timestamp.nullable(),
+  source: Source,
+  // Increases with every change; send it back as expectedVersion with a command (ADR-0003)
+  version: z.number().int().positive(),
+});
+export type IncidentSummary = z.infer<typeof IncidentSummary>;
+
+export const TimelineEntry = z.object({t: Timestamp, text: z.string(), by: z.string()});
+export const Note = z.object({t: Timestamp, text: z.string(), by: z.string()});
+export const Indicator = z.object({type: z.string(), value: z.string(), verdict: z.string(), note: z.string(), firstSeen: Timestamp.nullable()});
+export const ResponseAction = z.object({
+  id: z.string(), kind: z.string(), text: z.string(),
+  state: z.enum(['planned', 'in_progress', 'done', 'skipped']), by: z.string().nullable(), changedAt: Timestamp.nullable(),
+});
+export const Evidence = z.object({
+  id: z.string(), name: z.string(), kind: z.string(), detail: z.string(), description: z.string(), by: z.string(), t: Timestamp,
+  collectedAt: Timestamp.nullable(), source: z.string(),
+  entity: z.object({type: z.enum(['incident', 'alert', 'user', 'host', 'ip', 'domain', 'hash', 'other']), key: z.string(), label: z.string()}).nullable(),
+  hash: z.string().regex(/^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/).nullable(),
+});
+export const IncidentLink = z.object({incident: IncidentId, status: z.enum(['confirmed', 'dismissed']), reason: z.string(), by: z.string(), t: Timestamp});
+export const CorrelatedAlert = z.object({
+  alert: z.number().int().nonnegative(), t: Timestamp, rule: z.number().int(), level: z.number().int().min(0).max(15),
+  description: z.string(), count: z.number().int().positive(), reason: z.string(), agent: z.string(), ip: z.string(),
+});
+export const Closure = z.object({reason: z.string(), lessons: z.string(), by: z.string(), t: Timestamp});
+
+export const IncidentDetail = IncidentSummary.extend({
+  description: z.string(),
+  story: z.string(),
+  ip: z.string(),
+  users: z.array(z.string()),
+  systems: z.array(z.string()),
+  escalation: z.string().nullable(),
+  // Detection and type (added in contract version 1.1, additive)
+  incidentType: z.string(),
+  rule: z.number().int().nonnegative(),
+  level: z.number().int().min(0).max(15),
+  ruleGroups: z.string(),
+  technique: z.string(),
+  techniqueName: z.string(),
+  ackAt: Timestamp.nullable(),
+  respondAt: Timestamp.nullable(),
+  escalatedAt: Timestamp.nullable(),
+  escalatedBy: z.string().nullable(),
+  closure: Closure.nullable(),
+  completedSteps: z.array(z.string()),
+  notes: z.array(Note),
+  timeline: z.array(TimelineEntry),
+  indicators: z.array(Indicator),
+  actions: z.array(ResponseAction),
+  evidence: z.array(Evidence),
+  links: z.array(IncidentLink),
+  correlatedAlerts: z.array(CorrelatedAlert),
+});
+export type IncidentDetail = z.infer<typeof IncidentDetail>;
+
+// Query string for GET /api/v1/incidents. Repeated filters are comma-separated: ?severity=critical,high
+const csv = <T extends readonly [string, ...string[]]>(values: T) =>
+  z.string().transform(s => s.split(',').map(x => x.trim()).filter(Boolean)).pipe(z.array(z.enum(values)).min(1));
+export const IncidentListQuery = z.object({
+  status: csv(STATUSES).optional(),
+  severity: csv(SEVERITIES).optional(),
+  open: z.enum(['true', 'false']).transform(v => v === 'true').optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  // Opaque: pass back the nextCursor from the previous page
+  cursor: z.string().max(200).optional(),
+}).strict();
+export type IncidentListQuery = z.infer<typeof IncidentListQuery>;
+
+export const IncidentList = z.object({items: z.array(IncidentSummary), nextCursor: z.string().nullable()});
+export type IncidentList = z.infer<typeof IncidentList>;
+
+/* ---------- Alerts */
+export const Alert = z.object({
+  id: z.number().int().nonnegative(),
+  t: Timestamp,
+  level: z.number().int().min(0).max(15),
+  rule: z.number().int().nonnegative(),
+  description: z.string(),
+  agent: z.string(),
+  ip: z.string(),
+  tactic: z.string(),
+  incident: IncidentId.nullable(),
+  source: Source,
+});
+export type Alert = z.infer<typeof Alert>;
+
+export const AlertListQuery = z.object({
+  minLevel: z.coerce.number().int().min(0).max(15).default(0),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+  cursor: z.string().max(200).optional(),
+}).strict();
+export type AlertListQuery = z.infer<typeof AlertListQuery>;
+export const AlertList = z.object({items: z.array(Alert), nextCursor: z.string().nullable()});
+export type AlertList = z.infer<typeof AlertList>;
+
+/* ---------- Changing incidents (ADR-0003): one command at a time, with optimistic locking */
+
+// The same cleaning as the web app's cleanText(): no control, zero-width or direction-override
+// characters, whitespace collapsed (or blank lines limited, for multi-line text), length capped.
+const UNSAFE_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F​-‏‪-‮⁦-⁩﻿]/g;
+export const SafeText = (max: number, {multiline = false, optional = false} = {}) => z.string()
+  .transform(s => {
+    const t = s.replace(UNSAFE_CHARS, '');
+    return (multiline ? t.replace(/\r\n?/g, '\n').replace(/\n{4,}/g, '\n\n\n') : t.replace(/\s+/g, ' ')).trim();
+  })
+  .pipe(optional ? z.string().max(max) : z.string().min(1, 'must not be empty').max(max));
+const SafeId = z.string().regex(/^[\w-]{1,60}$/, 'letters, digits, _ and - only');
+
+export const CLOSE_REASONS = ['tp_contained', 'tp_noimpact', 'fp_tuning', 'benign', 'duplicate'] as const;
+export const ACTION_KINDS = ['Containment', 'Remediation'] as const;
+export const ACTION_STATES = ['planned', 'in_progress', 'done', 'skipped'] as const;
+export const EVIDENCE_KINDS = ['Log export', 'File sample', 'Memory image', 'Disk image', 'Screenshot', 'Email', 'PCAP', 'Report', 'Other'] as const;
+const PersonName = SafeText(60);
+
+export const IncidentCommand = z.discriminatedUnion('type', [
+  z.object({type: z.literal('assign'), assignee: PersonName.nullable()}).strict(),
+  // Moving along the open stages; closing has its own command because it needs a reason
+  z.object({type: z.literal('setStatus'), status: z.enum(OPEN_STATUSES)}).strict(),
+  z.object({type: z.literal('close'), reason: z.enum(CLOSE_REASONS), lessons: SafeText(2000, {multiline: true})}).strict(),
+  z.object({type: z.literal('reopen')}).strict(),
+  z.object({type: z.literal('setHelp'), on: z.boolean()}).strict(),
+  z.object({type: z.literal('escalate'), owner: PersonName.nullable()}).strict(),
+  z.object({type: z.literal('addNote'), text: SafeText(2000, {multiline: true})}).strict(),
+  z.object({type: z.literal('setPlaybookStep'), step: SafeId, stepText: SafeText(160), done: z.boolean()}).strict(),
+  z.object({type: z.literal('addAction'), kind: z.enum(ACTION_KINDS), text: SafeText(160)}).strict(),
+  z.object({type: z.literal('setActionState'), action: SafeId, state: z.enum(ACTION_STATES)}).strict(),
+  z.object({type: z.literal('addIndicator'), indicatorType: SafeText(40), value: SafeText(300)}).strict(),
+  z.object({type: z.literal('addEvidence'), name: SafeText(160), kind: z.enum(EVIDENCE_KINDS), description: SafeText(1000, {multiline: true, optional: true}),
+    collectedAt: Timestamp.nullable(), source: SafeText(200, {optional: true}),
+    entity: z.object({type: z.enum(['incident', 'alert', 'user', 'host', 'ip', 'domain', 'hash', 'other']), key: SafeText(300), label: SafeText(160)}).strict().nullable(),
+    hash: z.string().trim().toLowerCase().regex(/^([a-f0-9]{32}|[a-f0-9]{40}|[a-f0-9]{64})$/, 'must be an MD5, SHA-1 or SHA-256 value in hexadecimal').nullable()}).strict(),
+  z.object({type: z.literal('reviewLink'), other: IncidentId, status: z.enum(['confirmed', 'dismissed']), reason: SafeText(300, {optional: true})}).strict(),
+]);
+export type IncidentCommand = z.infer<typeof IncidentCommand>;
+export type CommandType = IncidentCommand['type'];
+
+// The same permissions as the buttons in the web app
+export const COMMAND_PERMISSION: Record<CommandType, Permission> = {
+  assign: 'incidents.assign', setStatus: 'incidents.update', close: 'incidents.close', reopen: 'incidents.close', setHelp: 'incidents.update',
+  escalate: 'incidents.update', addNote: 'incidents.update', setPlaybookStep: 'incidents.update', addAction: 'incidents.update',
+  setActionState: 'incidents.update', addIndicator: 'incidents.update', addEvidence: 'incidents.update', reviewLink: 'incidents.update',
+};
+
+// POST /api/v1/incidents/:id/commands. expectedVersion is the incident's version the change was based on.
+export const CommandRequest = z.object({expectedVersion: z.number().int().positive(), command: IncidentCommand}).strict();
+export type CommandRequest = z.infer<typeof CommandRequest>;
+
+// POST /api/v1/incidents (permission incidents.create)
+export const CreateIncident = z.object({
+  incidentType: SafeText(160), severity: Severity, host: SafeText(60), ip: SafeText(45, {optional: true}), assignee: PersonName.nullable(),
+}).strict();
+export type CreateIncident = z.infer<typeof CreateIncident>;
+
+// 409 Conflict: someone else changed the incident first; this is what it looks like now
+export const ConflictBody = ErrorBody.extend({current: z.lazy(() => IncidentDetail)});
+
+// GET /api/v1/events (server-sent events). Events carry no incident content.
+export const ServerEvent = z.discriminatedUnion('type', [
+  z.object({type: z.literal('incident.changed'), id: IncidentId, version: z.number().int().positive()}),
+  z.object({type: z.literal('hello'), at: Timestamp}),
+]);
+export type ServerEvent = z.infer<typeof ServerEvent>;
+
+/* ---------- Workspace: everything the web app needs to start, in one bounded response.
+   Open incidents plus incidents closed in the last 14 days, and the newest alerts. */
+export const WORKSPACE_LIMITS = {closedDays: 14, incidents: 2000, alerts: 400} as const;
+export const Workspace = z.object({
+  generatedAt: Timestamp,
+  incidents: z.array(IncidentDetail).max(WORKSPACE_LIMITS.incidents),
+  alerts: z.array(Alert).max(WORKSPACE_LIMITS.alerts),
+  sources: z.array(DataSource),
+});
+export type Workspace = z.infer<typeof Workspace>;

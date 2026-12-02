@@ -1,0 +1,212 @@
+/* The Fastify application: routes, sign-in, permissions, validation, errors and headers.
+   Every data route declares the permission it needs (ADR-0002): no session is 401,
+   a session without the permission is 403. Every response is validated against
+   @watchfloor/contracts before it is sent, so a storage bug cannot leak fields. */
+import Fastify, {type FastifyInstance, type FastifyReply, type FastifyRequest} from 'fastify';
+import cookie from '@fastify/cookie';
+import {z} from 'zod';
+import {AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
+  IncidentList, IncidentListQuery, Me, SignOutResult, Workspace, type Permission} from '@watchfloor/contracts';
+import {CommandError, type Commands} from './commands.ts';
+import type {EventBus} from './events.ts';
+import {BadCursor, type DataStore} from './data.ts';
+import {safeReturnTo, type Auth, type Principal, type RequestMeta} from './auth.ts';
+
+type Code = ErrorBody['error']['code'];
+const STATUS: Record<Code, number> = {bad_request: 400, unauthorized: 401, forbidden: 403, not_found: 404, conflict: 409, rate_limited: 429, internal: 500};
+const fail = (reply: FastifyReply, code: Code, message: string) => reply.code(STATUS[code]).send({error: {code, message}} satisfies ErrorBody);
+// Field name and the rule that failed, never the value that was sent
+const issues = (e: z.ZodError) => e.issues.map(i => {
+  const field = i.path.filter(p => typeof p === 'string').join('.') || 'query';
+  if (i.code === 'invalid_enum_value') return `${field}: must be one of ${i.options.join(', ')}`;
+  if (i.code === 'unrecognized_keys') return `unknown parameter${i.keys.length > 1 ? 's' : ''}: ${i.keys.length}`;
+  return `${field}: ${i.message.replace(/,? received .*$/i, '')}`;
+}).join('; ');
+
+// Cookie names. __Host- means: Secure, path /, no Domain, so no other host or path can set it.
+export const SESSION_COOKIE = '__Host-wf_session';
+export const STATE_COOKIE = '__Host-wf_signin';
+
+export interface AppOptions {
+  store: DataStore;
+  auth: Auth;
+  version: string;
+  appOrigin: string;      // where the web app runs (sign-in returns there; Origin check)
+  commands?: Commands;    // incident writes (phase 4); without it the API is read-only
+  events?: EventBus;      // live updates
+  logLevel?: string;
+}
+
+declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
+
+export function buildApp({store, auth, version, appOrigin, commands, events, logLevel = 'info'}: AppOptions): FastifyInstance {
+  const app = Fastify({
+    logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
+    bodyLimit: 64 * 1024,
+    // The callback URL carries a one-time code; keep it out of request logs
+    disableRequestLogging: false,
+  });
+  app.register(cookie);
+  app.decorateRequest('principal', null);
+
+  app.addHook('onSend', async (_req, reply, payload) => {
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('Cache-Control', 'no-store');
+    reply.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    return payload;
+  });
+
+  app.setNotFoundHandler((_req, reply) => fail(reply, 'not_found', 'No such endpoint.'));
+  app.setErrorHandler((err, req, reply) => {
+    if (err instanceof BadCursor) return fail(reply, 'bad_request', 'The cursor is not valid. Start again without it.');
+    if ((err as {statusCode?: number}).statusCode === 400) return fail(reply, 'bad_request', 'The request could not be read.');
+    req.log.error({err}, 'request failed');
+    return fail(reply, 'internal', 'Something went wrong. It has been logged.');
+  });
+
+  const meta = (req: FastifyRequest): RequestMeta => ({ip: req.ip, userAgent: String(req.headers['user-agent'] ?? '').slice(0, 200)});
+  const cookieOpts = {path: '/', httpOnly: true, secure: true} as const;
+
+  // Resolve the session (if any) once per request
+  app.addHook('onRequest', async req => { req.principal = await auth.principal(req.cookies[SESSION_COOKIE]); });
+
+  // Route guards. `signedIn` alone: any session. A permission: that permission too.
+  const signedIn = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!req.principal) return fail(reply, 'unauthorized', 'Sign in first.');
+  };
+  const can = (perm: Permission) => async (req: FastifyRequest, reply: FastifyReply) => {
+    if (!req.principal) return fail(reply, 'unauthorized', 'Sign in first.');
+    if (!req.principal.permissions.has(perm)) return fail(reply, 'forbidden', `Your role does not include "${perm}".`);
+  };
+  // Requests that change state must come from the web app's own origin (on top of SameSite=Strict)
+  const sameOrigin = async (req: FastifyRequest, reply: FastifyReply) => {
+    if (req.headers.origin !== appOrigin) return fail(reply, 'forbidden', 'This request must come from the Watchfloor app.');
+  };
+
+  // Parse with a contract; on failure answer 400 with the reasons (field names and rules, never echoed values)
+  function parse<T extends z.ZodTypeAny>(schema: T, data: unknown, reply: FastifyReply): z.infer<T> | undefined {
+    const r = schema.safeParse(data);
+    if (!r.success) { fail(reply, 'bad_request', issues(r.error)); return undefined; }
+    return r.data;
+  }
+
+  /* ---------- Sign-in (ADR-0002). Not under /api: these are browser navigations. */
+  app.get<{Querystring: {returnTo?: string}}>('/auth/login', async (req, reply) => {
+    const {url, stateKey} = await auth.beginSignIn(safeReturnTo(req.query.returnTo));
+    // Lax, because the provider sends the browser back to us with a top-level navigation
+    reply.setCookie(STATE_COOKIE, stateKey, {...cookieOpts, sameSite: 'lax', maxAge: 600});
+    return reply.redirect(url, 302);
+  });
+
+  app.get('/auth/callback', async (req, reply) => {
+    const query = req.raw.url?.split('?')[1] ?? '';
+    const r = await auth.completeSignIn(query, req.cookies[STATE_COOKIE], meta(req));
+    reply.clearCookie(STATE_COOKIE, cookieOpts);
+    if (!r.ok) return reply.redirect(`${appOrigin}/?signin=${r.reason}`, 302);
+    reply.setCookie(SESSION_COOKIE, r.sessionId, {...cookieOpts, sameSite: 'strict'});
+    return reply.redirect(`${appOrigin}${r.returnTo}`, 302);
+  });
+
+  // Ends the Watchfloor session, then tells the page where to go: the provider's end-session
+  // address (so the identity provider forgets the sign-in too), which comes back to the app.
+  app.post('/auth/logout', {preHandler: sameOrigin}, async (req, reply) => {
+    await auth.signOut(req.cookies[SESSION_COOKIE], meta(req));
+    reply.clearCookie(SESSION_COOKIE, cookieOpts);
+    const back = `${appOrigin}/?signedout=1`;
+    return SignOutResult.parse({redirect: auth.providerSignOutUrl(back) ?? back});
+  });
+
+  /* ---------- API */
+  app.get('/api/v1/health', async (_req, reply) => {
+    let up = false;
+    try { up = await store.ping(); } catch { up = false; }
+    const body = Health.parse({status: up ? 'ok' : 'degraded', database: up ? 'up' : 'down', version});
+    return reply.code(up ? 200 : 503).send(body);
+  });
+
+  app.get('/api/v1/me', {preHandler: signedIn}, async req => {
+    const p = req.principal!;
+    return Me.parse({id: p.userId, username: p.username, name: p.name, role: p.role, permissions: [...p.permissions].sort()});
+  });
+
+  // Everything the web app needs to start, in one bounded response
+  app.get('/api/v1/workspace', {preHandler: can('incidents.view')}, async () => Workspace.parse(await store.workspace()));
+
+  app.get('/api/v1/data-sources', {preHandler: signedIn}, async () => DataSourceList.parse({items: await store.dataSources()}));
+
+  app.get('/api/v1/incidents', {preHandler: can('incidents.view')}, async (req, reply) => {
+    const q = parse(IncidentListQuery, req.query, reply); if (!q) return reply;
+    return IncidentList.parse(await store.listIncidents(q));
+  });
+
+  app.get<{Params: {id: string}}>('/api/v1/incidents/:id', {preHandler: can('incidents.view')}, async (req, reply) => {
+    const id = parse(IncidentId, req.params.id, reply); if (!id) return reply;
+    const inc = await store.getIncident(id);
+    if (!inc) return fail(reply, 'not_found', `${id} does not exist.`);
+    return IncidentDetail.parse(inc);
+  });
+
+  app.get('/api/v1/alerts', {preHandler: can('incidents.view')}, async (req, reply) => {
+    const q = parse(AlertListQuery, req.query, reply); if (!q) return reply;
+    return AlertList.parse(await store.listAlerts(q));
+  });
+
+  /* ---------- Changing incidents (ADR-0003). Same origin only; the permission depends on the command. */
+  if (commands) {
+    const commandError = (reply: FastifyReply, e: unknown) => {
+      if (!(e instanceof CommandError)) throw e;
+      if (e.code === 'conflict') return reply.code(409).send(ConflictBody.parse({error: {code: 'conflict', message: e.message}, current: e.current}));
+      return fail(reply, e.code, e.message);
+    };
+
+    app.post<{Params: {id: string}}>('/api/v1/incidents/:id/commands', {preHandler: [sameOrigin, signedIn]}, async (req, reply) => {
+      const id = parse(IncidentId, req.params.id, reply); if (!id) return reply;
+      const body = parse(CommandRequest, req.body, reply); if (!body) return reply;
+      const need = COMMAND_PERMISSION[body.command.type];
+      if (!req.principal!.permissions.has(need)) return fail(reply, 'forbidden', `Your role does not include "${need}".`);
+      try { return IncidentDetail.parse(await commands.run(id, body, req.principal!, meta(req))); } catch (e) { return commandError(reply, e); }
+    });
+
+    app.post('/api/v1/incidents', {preHandler: [sameOrigin, can('incidents.create')]}, async (req, reply) => {
+      const body = parse(CreateIncident, req.body, reply); if (!body) return reply;
+      try { return reply.code(201).send(IncidentDetail.parse(await commands.create(body, req.principal!, meta(req)))); } catch (e) { return commandError(reply, e); }
+    });
+  }
+
+  /* ---------- Live updates: server-sent events with IDs and versions only */
+  if (events) {
+    app.get('/api/v1/events', {preHandler: can('incidents.view')}, (req, reply) => {
+      const sid = req.cookies[SESSION_COOKIE];
+      reply.hijack();
+      const res = reply.raw;
+      res.writeHead(200, {'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive',
+        'X-Content-Type-Options': 'nosniff', 'X-Accel-Buffering': 'no'});
+      const send = (e: unknown) => res.write(`data: ${JSON.stringify(e)}\n\n`);
+      send({type: 'hello', at: new Date().toISOString()});
+      const unsubscribe = events.subscribe(send);
+      // Re-check the session every 30 seconds without counting it as activity; end the stream when it is gone
+      const timer = setInterval(async () => {
+        try {
+          if (!(await auth.principal(sid, {touch: false}))) { stop(); res.end(); return; }
+          res.write(': still here\n\n');
+        } catch { stop(); res.end(); }
+      }, 30_000);
+      const stop = () => { clearInterval(timer); unsubscribe(); };
+      req.raw.on('close', stop);
+    });
+  }
+
+  return app;
+}
+
+// Which permission each data route needs; tests check every route against every role
+export const ROUTE_PERMISSIONS: Record<string, Permission | 'signedIn' | 'public'> = {
+  'GET /api/v1/health': 'public',
+  'GET /api/v1/me': 'signedIn',
+  'GET /api/v1/data-sources': 'signedIn',
+  'GET /api/v1/workspace': 'incidents.view',
+  'GET /api/v1/incidents': 'incidents.view',
+  'GET /api/v1/incidents/INC-4121': 'incidents.view',
+  'GET /api/v1/alerts': 'incidents.view',
+};

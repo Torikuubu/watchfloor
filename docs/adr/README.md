@@ -11,3 +11,5 @@ change a decision, write a new record that supersedes it.
 | # | Title | Status |
 | --- | --- | --- |
 | [0001](0001-full-stack-technology.md) | Full-stack technology: TypeScript, Fastify, PostgreSQL, Prisma, esbuild | Accepted |
+| [0002](0002-sign-in-sessions-and-roles.md) | Sign-in (OIDC, Keycloak locally), server sessions, roles in the database, audit | Accepted |
+| [0003](0003-incident-commands-locking-live-updates.md) | Incident commands, optimistic locking and live updates (server-sent events) | Accepted |

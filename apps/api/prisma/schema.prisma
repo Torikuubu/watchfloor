@@ -1,0 +1,335 @@
+// Watchfloor database schema. Changing it means a new migration:
+//   pnpm --filter @watchfloor/api exec prisma migrate dev --name <what-changed>
+// Applied migrations are committed and never edited; fix a bad one with a new one.
+// First version (phase 2): what the read-only API serves. Later phases add users,
+// sessions, audit, runs, handovers, evidence files and the rest, additively.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Severity {
+  critical
+  high
+  medium
+  low
+}
+
+enum IncidentStatus {
+  new
+  triage
+  in_progress
+  contained
+  resolved
+  false_positive
+}
+
+enum Priority {
+  P1
+  P2
+  P3
+  P4
+}
+
+// Where a record came from. "sample" is generated demo data; "live" is a real source.
+enum Source {
+  sample
+  live
+}
+
+enum ActionState {
+  planned
+  in_progress
+  done
+  skipped
+}
+
+model Incident {
+  id          String         @id // INC-1234
+  title       String
+  severity    Severity
+  status      IncidentStatus
+  priority    Priority
+  assignee    String?
+  host        String
+  ip          String
+  tactic      String
+  description String
+  story       String         @default("")
+  help        Boolean        @default(false)
+  alertCount  Int            @default(0)
+  users       String[]
+  systems     String[]
+  escalation  String?
+  // Detection that raised it (Wazuh rule and MITRE ATT&CK technique)
+  incidentType  String    @default("") // the kind of incident; picks the playbook
+  rule          Int       @default(0)
+  level         Int       @default(0)
+  ruleGroups    String    @default("")
+  technique     String    @default("")
+  techniqueName String    @default("")
+  // Response milestones
+  ackAt          DateTime?
+  respondAt      DateTime?
+  escalatedAt    DateTime?
+  escalatedBy    String?
+  closureReason  String?
+  closureLessons String    @default("")
+  closedBy       String?
+  closedAt       DateTime?
+  completedSteps String[]  // playbook step IDs ticked off
+  source      Source
+  createdAt   DateTime
+  updatedAt   DateTime
+  resolvedAt  DateTime?
+  // Optimistic locking for the write paths in phase 4: every change increments it
+  version     Int            @default(1)
+
+  notes      IncidentNote[]
+  timeline   TimelineEntry[]
+  indicators Indicator[]
+  actions    ResponseAction[]
+  alerts     Alert[]
+  evidence   Evidence[]
+  links      IncidentLink[]   @relation("linkFrom")
+  linkedBy   IncidentLink[]   @relation("linkTo")
+  correlated CorrelatedAlert[]
+
+  @@index([status, updatedAt])
+  @@index([severity])
+  @@index([createdAt])
+}
+
+model IncidentNote {
+  id         Int      @id @default(autoincrement())
+  incidentId String
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  t          DateTime
+  text       String
+  by         String
+
+  @@index([incidentId, t])
+}
+
+model TimelineEntry {
+  id         Int      @id @default(autoincrement())
+  incidentId String
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  t          DateTime
+  text       String
+  by         String
+
+  @@index([incidentId, t])
+}
+
+model Indicator {
+  id         Int      @id @default(autoincrement())
+  incidentId String
+  incident   Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  type       String
+  value      String
+  verdict    String
+  note       String   @default("")
+  firstSeen  DateTime?
+
+  @@index([incidentId])
+  @@index([value])
+}
+
+model ResponseAction {
+  id         String      @id
+  incidentId String
+  incident   Incident    @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  kind       String
+  text       String
+  state      ActionState
+  by         String?
+  changedAt  DateTime?
+
+  @@index([incidentId])
+}
+
+model Alert {
+  id          Int       @id // the alert ID from the source
+  t           DateTime
+  level       Int
+  rule        Int
+  description String
+  agent       String
+  ip          String
+  tactic      String    @default("")
+  incidentId  String?
+  incident    Incident? @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  source      Source
+
+  @@index([t])
+  @@index([level, t])
+}
+
+model Evidence {
+  id          String    @id
+  incidentId  String
+  incident    Incident  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  name        String
+  kind        String
+  detail      String    @default("")
+  description String    @default("")
+  by          String
+  t           DateTime
+  collectedAt DateTime?
+  source      String    @default("")
+  entityType  String?
+  entityKey   String?
+  entityLabel String?
+  hash        String?
+
+  @@index([incidentId])
+}
+
+// An analyst's review of whether two incidents are related; stored once per direction
+model IncidentLink {
+  incidentId String
+  incident   Incident @relation("linkFrom", fields: [incidentId], references: [id], onDelete: Cascade)
+  otherId    String
+  other      Incident @relation("linkTo", fields: [otherId], references: [id], onDelete: Cascade)
+  status     LinkStatus
+  reason     String
+  by         String
+  t          DateTime
+
+  @@id([incidentId, otherId])
+}
+
+enum LinkStatus {
+  confirmed
+  dismissed
+}
+
+// The alerts the correlator grouped into an incident (kept even after old alerts are pruned)
+model CorrelatedAlert {
+  id          Int      @id @default(autoincrement())
+  incidentId  String
+  incident    Incident @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  alertId     Int
+  t           DateTime
+  rule        Int
+  level       Int
+  description String
+  count       Int      @default(1)
+  reason      String   @default("")
+  agent       String   @default("")
+  ip          String   @default("")
+
+  @@index([incidentId, t])
+}
+
+// Shown to every user so nobody mistakes sample data for live telemetry
+model DataSource {
+  name        String  @id
+  kind        Source
+  connected   Boolean
+  description String
+}
+
+/* ---------- Accounts, sessions and audit (ADR-0002) */
+
+// Permissions are the IDs in packages/contracts PERMISSIONS
+model Role {
+  id          String   @id
+  name        String
+  description String   @default("")
+  permissions String[]
+  locked      Boolean  @default(false) // the administrator role keeps every permission
+  users       User[]
+}
+
+// A person, identified by their identity provider (issuer + subject), never by email or name
+model User {
+  id         String    @id @default(cuid())
+  issuer     String
+  subject    String
+  username   String
+  name       String
+  email      String?
+  roleId     String?   // null: signed in, but no role assigned yet
+  role       Role?     @relation(fields: [roleId], references: [id])
+  active     Boolean   @default(true)
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime?
+  sessions   Session[]
+
+  @@unique([issuer, subject])
+}
+
+// Only the SHA-256 hash of the session ID is stored
+model Session {
+  idHash     String   @id
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  expiresAt  DateTime // absolute limit
+  ip         String   @default("")
+  userAgent  String   @default("")
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+// Short-lived state between "sign in" and the provider's callback (PKCE verifier, state, nonce)
+model LoginState {
+  idHash       String   @id
+  codeVerifier String
+  state        String
+  nonce        String
+  returnTo     String   @default("/")
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// Append-only (a database trigger rejects UPDATE and DELETE). Each row hashes the previous one.
+model AuditEvent {
+  seq       BigInt   @id @default(autoincrement())
+  at        DateTime @default(now())
+  actorId   String?
+  actorName String
+  action    String
+  target    String?
+  ip        String   @default("")
+  userAgent String   @default("")
+  details   Json     @default("{}")
+  prevHash  String
+  hash      String   @unique
+
+  @@index([at])
+  @@index([actorId])
+}
+
+// The analysts who can own incidents and take escalations (sample roster for now).
+// Incidents keep the owner's display name; the API checks it against this table.
+model Analyst {
+  id     String  @id
+  name   String  @unique
+  tier   String  // L1, L2, L3, Lead, Hunt, DE
+  active Boolean @default(true)
+}
+
+// The kinds of incident and the detection behind each (Wazuh rule, MITRE ATT&CK technique).
+// Creating an incident takes its detection details from here.
+model IncidentType {
+  name          String   @id
+  severity      Severity
+  rule          Int
+  level         Int
+  ruleGroups    String   @default("")
+  tactic        String   @default("")
+  technique     String   @default("")
+  techniqueName String   @default("")
+  description   String   @default("")
+}
