@@ -7,6 +7,7 @@ import {incidentCommands} from './commands.ts';
 import {loadConfig} from './config.ts';
 import {eventBus} from './events.ts';
 import {PrismaStore} from './db.ts';
+import {admin} from './users.ts';
 
 const config = loadConfig();
 const db = new PrismaClient();
@@ -18,7 +19,7 @@ const provider = await oidcProvider(config).catch(e => {
 const audit = auditLog(db), store = new PrismaStore(db), events = eventBus();
 const auth = databaseAuth(db, provider, audit, config);
 const commands = incidentCommands(db, store, audit, e => events.publish(e));
-const app = buildApp({store, auth, commands, events, version: '0.3.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
+const app = buildApp({store, auth, commands, events, admin: admin(db, audit), version: '0.4.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
 
 const stop = async () => { await app.close(); await db.$disconnect(); process.exit(0); };
 process.on('SIGINT', stop);

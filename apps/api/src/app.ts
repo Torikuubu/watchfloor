@@ -6,8 +6,10 @@ import Fastify, {type FastifyInstance, type FastifyReply, type FastifyRequest} f
 import cookie from '@fastify/cookie';
 import {z} from 'zod';
 import {AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
-  IncidentList, IncidentListQuery, Me, SignOutResult, Workspace, type Permission} from '@watchfloor/contracts';
+  IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, SignOutResult, UserChange, UserList, UserRecord, Workspace,
+  type Permission} from '@watchfloor/contracts';
 import {CommandError, type Commands} from './commands.ts';
+import {AdminError, type Admin} from './users.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
 import {safeReturnTo, type Auth, type Principal, type RequestMeta} from './auth.ts';
@@ -34,12 +36,13 @@ export interface AppOptions {
   appOrigin: string;      // where the web app runs (sign-in returns there; Origin check)
   commands?: Commands;    // incident writes (phase 4); without it the API is read-only
   events?: EventBus;      // live updates
+  admin?: Admin;          // users and roles
   logLevel?: string;
 }
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
     bodyLimit: 64 * 1024,
@@ -171,6 +174,31 @@ export function buildApp({store, auth, version, appOrigin, commands, events, log
     app.post('/api/v1/incidents', {preHandler: [sameOrigin, can('incidents.create')]}, async (req, reply) => {
       const body = parse(CreateIncident, req.body, reply); if (!body) return reply;
       try { return reply.code(201).send(IncidentDetail.parse(await commands.create(body, req.principal!, meta(req)))); } catch (e) { return commandError(reply, e); }
+    });
+  }
+
+  /* ---------- Users and roles (admin.users). Writes are same-origin only. */
+  if (admin) {
+    const adminError = (reply: FastifyReply, e: unknown) => {
+      if (!(e instanceof AdminError)) throw e;
+      return fail(reply, e.code, e.message);
+    };
+    const AccountId = z.string().regex(/^[\w-]{1,40}$/, 'not a valid account ID');
+    const RoleId = z.string().regex(/^[\w-]{1,40}$/, 'not a valid role ID');
+
+    app.get('/api/v1/users', {preHandler: can('admin.users')}, async () => UserList.parse({items: await admin.users()}));
+    app.get('/api/v1/roles', {preHandler: can('admin.users')}, async () => RoleList.parse({items: await admin.roles()}));
+
+    app.post<{Params: {id: string}}>('/api/v1/users/:id', {preHandler: [sameOrigin, can('admin.users')]}, async (req, reply) => {
+      const id = parse(AccountId, req.params.id, reply); if (!id) return reply;
+      const change = parse(UserChange, req.body, reply); if (!change) return reply;
+      try { return UserRecord.parse(await admin.changeUser(id, change, req.principal!, meta(req))); } catch (e) { return adminError(reply, e); }
+    });
+
+    app.post<{Params: {id: string}}>('/api/v1/roles/:id', {preHandler: [sameOrigin, can('admin.users')]}, async (req, reply) => {
+      const id = parse(RoleId, req.params.id, reply); if (!id) return reply;
+      const change = parse(RoleChange, req.body, reply); if (!change) return reply;
+      try { return RoleRecord.parse(await admin.changeRole(id, change, req.principal!, meta(req))); } catch (e) { return adminError(reply, e); }
     });
   }
 

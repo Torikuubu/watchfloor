@@ -72,6 +72,12 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   writers on one version give exactly one success (tested). Every change is audited
   with non-text values only; notes, lessons learned and evidence text never enter the
   audit log (tested).
+- **Users and roles** (`admin.users` only, same-origin writes): administrators assign
+  roles, switch accounts off (which deletes that person's sessions at once) and edit
+  role permissions. The server refuses changes to your own role or account, keeps at
+  least one active administrator (one change at a time, under a database lock), keeps
+  every permission on the Administrator role, and audits each change with before and
+  after values (tested).
 - **Live updates** (`GET /api/v1/events`, server-sent events) need `incidents.view`
   and carry only incident IDs and versions. The session is re-checked every 30 seconds
   without counting as activity, so an open tab does not keep a session alive.
@@ -85,8 +91,6 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
 
 Known gaps, deliberately later:
 - No rate limit on `/auth/login` and `/auth/callback` yet (phase 6).
-- Users and roles are not yet managed through the API (phase 4); an administrator
-  assigns roles in the database for now.
 
 ## 3. Design for a real deployment
 

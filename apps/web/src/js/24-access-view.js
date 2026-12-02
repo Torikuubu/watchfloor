@@ -7,6 +7,8 @@ function afterAccessChange(){
   if (!viewAllowed(current)) show(current);
 }
 function renderAccess(){
+  // Signed in through the API: show the server's real accounts and roles (24b-access-api.js)
+  if (API_MODE && !BOOT.error) return renderAccessApi();
   const root = $('#view-access');
   const activeIn = r => USERS.filter(u => u.role === r.id && u.active).length;
   const groups = [...new Set(PERMS.map(p => p.group))];

@@ -42,11 +42,10 @@ pnpm dev:api-mode                                   # web app with sign-in, read
 
 Sign in at http://127.0.0.1:5173 with a synthetic user from `infra/keycloak/` (password
 `dev-only-password`). `admin.dev` becomes the first administrator; anyone else signs in
-with no role until an administrator assigns one, for now in the database:
-
-```sh
-docker compose exec postgres psql -U watchfloor -c "UPDATE \"User\" SET \"roleId\" = 'l2' WHERE username = 'analyst.dev';"
-```
+with no role until an administrator gives them one under **Users & roles**, which in API
+mode shows the server's real accounts. There, administrators assign roles, switch
+accounts off (which signs that person out at once) and edit role permissions; every
+change is audited.
 
 In API mode (`pnpm dev:api-mode`, http://127.0.0.1:5173) the page first loads
 `/api/v1/workspace` through the dev server and starts with it: incidents and alerts

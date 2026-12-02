@@ -236,3 +236,17 @@ test('in API mode the screen uses the server\'s permissions for the signed-in pe
   assert.equal(wf.storage.get('watchfloor:access'), before, 'nothing about the signed-in person is written to browser storage');
   assert.doesNotMatch(before, /analyst\.dev/);
 });
+
+test('in API mode, Users & roles loads the server\'s accounts and sends changes there', async () => {
+  const users = [{id:'u1', username:'analyst.dev', name:'Alex Analyst', email:null, role:null, active:true, createdAt:iso(now), lastSeenAt:null}];
+  const roles = [{id:'admin', name:'Administrator', description:'', permissions:[], locked:true, users:1}, {id:'l2', name:'SOC analyst (L2)', description:'', permissions:[], locked:false, users:0}];
+  const {wf, sent} = withServer(url => reply(200, url.endsWith('/users') ? {items:users} : url.endsWith('/roles') ? {items:roles} : {...users[0], role:{id:'l2', name:'SOC analyst (L2)'}}));
+  wf("current = 'access'");
+  wf('renderAccess')();
+  await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(plain(sent.map(s => s.url).sort()), ['/api/v1/roles', '/api/v1/users']);
+  assert.equal(wf('apiAccess').users[0].username, 'analyst.dev');
+  await wf('accessChange')('/api/v1/users/u1', {type:'setRole', role:'l2'}, 'done');
+  const post = sent.find(s => s.method === 'POST');
+  assert.deepEqual(plain(post), {url:'/api/v1/users/u1', method:'POST', body:{type:'setRole', role:'l2'}});
+});

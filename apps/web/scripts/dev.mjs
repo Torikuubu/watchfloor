@@ -29,8 +29,8 @@ fs.watch(path.join(ROOT, 'src'), {recursive:true}, () => { clearTimeout(timer); 
 // Same origin for the page, the API and sign-in, so the browser needs no CORS and the session
 // cookie belongs to this origin. Reads pass; writes only to sign-out and the incident endpoints.
 const FORWARD = ['accept', 'cookie', 'origin', 'user-agent', 'content-type', 'content-length'];
-// The only writes: sign-out, creating an incident, and commands on one incident
-const WRITES = /^\/(auth\/logout|api\/v1\/incidents(\/INC-\d{1,8}\/commands)?)$/;
+// The only writes: sign-out, creating an incident, commands on one incident, and changing one account or role
+const WRITES = /^\/(auth\/logout|api\/v1\/incidents(\/INC-\d{1,8}\/commands)?|api\/v1\/(users|roles)\/[\w-]{1,40})$/;
 function proxyApi(req, res){
   const allowed = ['GET', 'HEAD'].includes(req.method) || (req.method === 'POST' && WRITES.test(req.url || ''));
   if (!allowed){ res.writeHead(405, {'Content-Type':'application/json'}); res.end('{"error":{"code":"bad_request","message":"The dev proxy forwards reads, sign-out and incident changes only."}}'); return; }

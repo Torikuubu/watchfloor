@@ -57,6 +57,30 @@ export const Me = z.object({
 });
 export type Me = z.infer<typeof Me>;
 
+/* ---------- Users and roles (permission admin.users). Accounts are created by signing in;
+   administrators assign roles, switch accounts on or off, and edit role permissions. */
+export const RoleRecord = z.object({
+  id: z.string(), name: z.string(), description: z.string(), permissions: z.array(Permission), locked: z.boolean(), users: z.number().int().nonnegative(),
+});
+export type RoleRecord = z.infer<typeof RoleRecord>;
+export const RoleList = z.object({items: z.array(RoleRecord)});
+export const UserRecord = z.object({
+  id: z.string(), username: z.string(), name: z.string(), email: z.string().nullable(),
+  role: z.object({id: z.string(), name: z.string()}).nullable(), active: z.boolean(),
+  createdAt: Timestamp, lastSeenAt: Timestamp.nullable(),
+});
+export type UserRecord = z.infer<typeof UserRecord>;
+export const UserList = z.object({items: z.array(UserRecord)});
+// POST /api/v1/users/:id
+export const UserChange = z.discriminatedUnion('type', [
+  z.object({type: z.literal('setRole'), role: z.string().regex(/^[\w-]{1,40}$/).nullable()}).strict(),
+  z.object({type: z.literal('setActive'), active: z.boolean()}).strict(),
+]);
+export type UserChange = z.infer<typeof UserChange>;
+// POST /api/v1/roles/:id  (the administrator role cannot be changed)
+export const RoleChange = z.object({permissions: z.array(Permission).max(PERMISSIONS.length)}).strict();
+export type RoleChange = z.infer<typeof RoleChange>;
+
 // POST /auth/logout: where the browser goes next (the identity provider's end-session page, which returns to the app)
 export const SignOutResult = z.object({redirect: z.string().url()});
 export type SignOutResult = z.infer<typeof SignOutResult>;
