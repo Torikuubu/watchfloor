@@ -17,6 +17,7 @@ import type {Chat} from './chat.ts';
 import type {NightlyStats} from './stats.ts';
 import type {DataRetention} from './retention.ts';
 import type {WebPage} from './web.ts';
+import {DEFAULT_LIMITS, rateLimiter, type Limit, type Limits} from './ratelimit.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
 import {safeReturnTo, type Auth, type Principal, type RequestMeta} from './auth.ts';
@@ -52,12 +53,13 @@ export interface AppOptions {
   retention?: DataRetention; // the clean-up report (ADR-0007)
   web?: WebPage;          // the built page, served at / (ADR-0008)
   hosted?: boolean;       // behind the platform's TLS ingress (ADR-0008): trust one proxy hop, send HSTS
+  rateLimits?: Limits | false; // ADR-0009; false only in tests that are not about limits
   logLevel?: string;
 }
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, rateLimits = DEFAULT_LIMITS, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
     bodyLimit: 64 * 1024,
@@ -98,8 +100,32 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
   const meta = (req: FastifyRequest): RequestMeta => ({ip: req.ip, userAgent: String(req.headers['user-agent'] ?? '').slice(0, 200)});
   const cookieOpts = {path: '/', httpOnly: true, secure: true} as const;
 
+  /* Rate limits (ADR-0009). By address first, before the session is even looked up; then by
+     account. 429 with Retry-After; the health check is never limited. */
+  const limiter = rateLimits ? rateLimiter() : null;
+  const tooMany = (req: FastifyRequest, reply: FastifyReply, key: string, limit: Limit, what: string) => {
+    const v = limiter!.hit(key, limit);
+    if (v.ok) return false;
+    req.log.warn({limit: what}, 'rate limit reached');
+    reply.header('Retry-After', String(v.retryAfterSeconds));
+    fail(reply, 'rate_limited', `Too many requests. Try again in ${v.retryAfterSeconds} second${v.retryAfterSeconds === 1 ? '' : 's'}.`);
+    return true;
+  };
+  const path = (req: FastifyRequest) => req.url.split('?')[0]!;
+  if (limiter && rateLimits) app.addHook('onRequest', async (req, reply) => {
+    const p = path(req);
+    if (p === '/api/v1/health') return;
+    const signIn = p.startsWith('/auth/');
+    if (tooMany(req, reply, `${signIn ? 'signin' : 'addr'}:${req.ip}`, signIn ? rateLimits.signIn : rateLimits.perAddress, signIn ? 'sign-in' : 'address')) return reply;
+  });
+
   // Resolve the session (if any) once per request
   app.addHook('onRequest', async req => { req.principal = await auth.principal(req.cookies[SESSION_COOKIE]); });
+  if (limiter && rateLimits) app.addHook('onRequest', async (req, reply) => {
+    if (!req.principal || path(req) === '/api/v1/health') return;
+    const write = req.method !== 'GET' && req.method !== 'HEAD';
+    if (tooMany(req, reply, `${write ? 'w' : 'r'}:${req.principal.userId}`, write ? rateLimits.writes : rateLimits.reads, write ? 'changes' : 'reads')) return reply;
+  });
 
   // Route guards. `signedIn` alone: any session. A permission: that permission too.
   const signedIn = async (req: FastifyRequest, reply: FastifyReply) => {

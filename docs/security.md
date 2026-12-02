@@ -123,11 +123,14 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   changes only. Every query, body and response is validated against `packages/contracts`;
   errors never repeat what was sent; `authorization`, `cookie`, `set-cookie` and the
   callback's `code` and `state` are redacted from logs.
-- **Loopback only**: `API_HOST` must still be a loopback address until deployment
-  hardening (phase 6). The database holds only synthetic sample data.
-
-Known gaps, deliberately later:
-- No rate limit on `/auth/login` and `/auth/callback` yet (phase 6).
+- **Where it listens**: with `DEPLOYMENT=local` (the default) `API_HOST` must be a loopback
+  address. `DEPLOYMENT=hosted` (ADR-0008) may listen on every address, behind the platform's
+  TLS ingress, and then requires https for the app and the identity provider (tested). The
+  database holds only synthetic sample data.
+- **Rate limits** ([ADR-0009](adr/0009-rate-limits.md)): per address, sign-in 60 and everything
+  else 3,000 requests a minute; per account, 600 reads and 120 changes a minute; the health check
+  is exempt. Over a limit: 429 with Retry-After (tested). Counted per instance, which is exact
+  while the app runs as one.
 
 ## 3. Design for a real deployment
 

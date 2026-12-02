@@ -39,7 +39,8 @@ beforeAll(async () => {
   const issuer = `http://127.0.0.1:${kc.getMappedPort(8080)}/realms/watchfloor`;
   const provider = await oidcProvider({OIDC_ISSUER: issuer, OIDC_CLIENT_ID: 'watchfloor', OIDC_CLIENT_SECRET: 'dev-only-client-secret', OIDC_REDIRECT_URI: REDIRECT});
   auth = databaseAuth(db, provider, auditLog(db), {SESSION_IDLE_MINUTES: 30, SESSION_MAX_HOURS: 12, BOOTSTRAP_ADMIN_USERNAME: 'admin.dev'}, () => new Date(clock));
-  app = buildApp({store: new PrismaStore(db), auth, version: 'it', appOrigin: ORIGIN, logLevel: 'silent'});
+  // Many sign-ins a minute from one address: limits are tested in ratelimit.test.ts
+  app = buildApp({store: new PrismaStore(db), auth, version: 'it', appOrigin: ORIGIN, logLevel: 'silent', rateLimits: false});
 }, 300_000);
 afterAll(async () => { await app?.close(); await db?.$disconnect(); await Promise.all([pg?.stop(), kc?.stop()]); });
 

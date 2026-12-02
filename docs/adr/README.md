@@ -18,3 +18,4 @@ change a decision, write a new record that supersedes it.
 | [0006](0006-shift-handovers-on-the-server.md) | Shift handovers on the server | Accepted |
 | [0007](0007-background-jobs-deadlines-and-chat-delivery.md) | Background jobs, team response targets and Teams/Slack delivery | Accepted |
 | [0008](0008-azure-container-apps-entra-id-and-ci.md) | Hosting on Azure Container Apps, sign-in with Entra ID, CI on GitHub Actions | Accepted |
+| [0009](0009-rate-limits.md) | Rate limits | Accepted |
