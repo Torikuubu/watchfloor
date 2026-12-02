@@ -105,9 +105,24 @@ ContainerAppConsoleLogs_CL
 Export the result as JSON lines, then run `pnpm --filter @watchfloor/api audit:compare -- <file>`
 with `DATABASE_URL` pointing at the database. It reports any event changed or deleted in the database.
 
+## Monitoring and alerts
+
+Created with the app (`deployApp = true`). Put the addresses that should get alerts in
+`alertEmails` in the parameter file; with none, alerts show only in the Azure portal.
+
+| Alert | When | Severity |
+| --- | --- | --- |
+| Down | The health check (answer and TLS certificate) fails from 2 of 3 places; tested every 5 minutes. Also fires when the certificate expires within 14 days | 1 (critical) |
+| Many server errors | 10 or more errors logged in 15 minutes | 2 |
+| A background job keeps failing | Deadline check, handover reminder, statistics, clean-up or the job runner: 3 or more failures in 30 minutes | 2 |
+| Teams/Slack not getting through | 10 or more failed delivery attempts in 30 minutes (they are retried) | 3 |
+| Flooding | 200 or more requests refused by the rate limits in 15 minutes | 2 |
+
+The log-based alerts read the app's own output in Log Analytics: job failures are written as
+JSON lines with "stream":"jobs" and "outcome":"failed" (or "retrying" for deliveries that are
+tried again). Each alert clears itself once the condition is gone.
+
 ## Still open
 
-- **Monitoring alerts** (app not healthy, many errors, a background job failing repeatedly):
-  added once the environment exists, as alert rules on the Log Analytics workspace.
 - **Private networking** for the database (it accepts connections from Azure services only).
 - **More than one replica** needs live updates passed between instances; the app runs one for now.

@@ -8,6 +8,16 @@ import type {DeadlineResult} from './deadlines.ts';
 
 export const QUEUES = {deadlines: 'deadline-check', chat: 'chat-deliver', reminder: 'handover-reminder', stats: 'daily-stats', retention: 'data-retention'} as const;
 
+/* Every failure is logged as one JSON line ("stream":"jobs"), which the monitoring alerts count
+   (infra/azure/main.bicep). The message is the error's own, cut short; it never holds secrets
+   (webhook addresses are not part of any error message). */
+export const jobFailureLine = (job: string, outcome: 'failed' | 'retrying', e: unknown) =>
+  JSON.stringify({stream: 'jobs', job, outcome, error: String((e as Error)?.message ?? e).slice(0, 300)});
+// Runs one job; a failure is logged and passed on, so pg-boss records it (and retries, where it should)
+export async function runLogged(job: string, run: () => Promise<void>, log: (msg: string) => void, outcome: 'failed' | 'retrying' = 'failed') {
+  try { await run(); } catch (e) { log(jobFailureLine(job, outcome, e)); throw e; }
+}
+
 export interface JobWork {
   checkDeadlines: () => Promise<DeadlineResult>;
   chat: () => Chat;
@@ -23,7 +33,7 @@ export interface JobRunner {
 
 export async function startJobs(connectionString: string, work: JobWork, log: (msg: string) => void = console.log): Promise<JobRunner> {
   const boss = new PgBoss({connectionString, schema: 'pgboss', application_name: 'watchfloor-jobs'});
-  boss.on('error', e => log(`Job runner error: ${e.message}`));
+  boss.on('error', e => log(jobFailureLine('job-runner', 'failed', e)));
   await boss.start();
   await boss.createQueue(QUEUES.chat, {retryLimit: RETRY_LIMIT, retryDelay: 30, retryBackoff: true, retryDelayMax: 1800, deleteAfterSeconds: 7 * 24 * 3600});
 
@@ -31,7 +41,7 @@ export async function startJobs(connectionString: string, work: JobWork, log: (m
   const every = async (name: string, cron: string, run: () => Promise<void>) => {
     await boss.createQueue(name, {expireInSeconds: 600, retryLimit: 0});
     await boss.schedule(name, cron, null, {singletonKey: name});
-    await boss.work(name, async () => { await run(); });
+    await boss.work(name, async () => runLogged(name, run, log));
   };
   await every(QUEUES.deadlines, '* * * * *', async () => {
     const r = await work.checkDeadlines();
@@ -51,7 +61,7 @@ export async function startJobs(connectionString: string, work: JobWork, log: (m
   });
 
   await boss.work<{id: number}>(QUEUES.chat, async jobs => {
-    for (const j of jobs) await work.chat().deliver(j.data.id, j.retryCount >= RETRY_LIMIT);
+    for (const j of jobs) await runLogged(QUEUES.chat, () => work.chat().deliver(j.data.id, j.retryCount >= RETRY_LIMIT), log, 'retrying');
   });
 
   return {

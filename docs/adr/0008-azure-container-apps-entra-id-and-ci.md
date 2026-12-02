@@ -70,7 +70,12 @@ configuration.
   verifies after a restore; CI restores a dump into an empty database and compares (tested). The
   restore of an Azure backup itself is a manual step in `infra/azure/README.md`.
 
-Still open: monitoring alert rules (once an environment exists), private networking for the
+**Monitoring** (added the same day): an availability test of the health check from three
+locations (with the TLS certificate), and alerts on many server errors, failing background jobs,
+failing Teams/Slack deliveries and floods refused by the rate limits, emailed to `alertEmails`.
+The job runner logs every failure as one JSON line so the alerts can count them.
+
+Still open: private networking for the
 database, more than one replica (live updates are in-process), a slimmer image (it carries the
 TypeScript runner and the Prisma CLI used for migrations), and the security review.
 

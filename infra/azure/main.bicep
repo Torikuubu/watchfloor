@@ -35,6 +35,8 @@ param postgresAdminPassword string
 param tags object = {}
 @description('First run: false (creates the vault, database, registry and logs). Add the two secrets and push an image, then run again with true.')
 param deployApp bool = false
+@description('Who gets the monitoring alerts by email. Empty: alerts show only in the Azure portal.')
+param alertEmails array = []
 
 var prod = environment == 'production'
 var name = '${prefix}-${environment}'
@@ -216,6 +218,136 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = if (deployApp) {
     }
   }
 }
+
+// ---- monitoring (created with the app): is it up, errors, failing background jobs, floods
+// Alerts are emailed to alertEmails; with none, they show only in the Azure portal.
+resource insights 'Microsoft.Insights/components@2020-02-02' = if (deployApp) {
+  name: '${name}-insights'
+  location: location
+  tags: allTags
+  kind: 'web'
+  properties: {Application_Type: 'web', WorkspaceResourceId: logs.id, IngestionMode: 'LogAnalytics'}
+}
+
+resource alertGroup 'Microsoft.Insights/actionGroups@2023-01-01' = if (deployApp && !empty(alertEmails)) {
+  name: '${name}-alerts'
+  location: 'global'
+  tags: allTags
+  properties: {
+    groupShortName: take('wf-${environment == 'production' ? 'prd' : 'stg'}', 12)
+    enabled: true
+    emailReceivers: [for (e, i) in alertEmails: {name: 'email-${i}', emailAddress: e, useCommonAlertSchema: true}]
+  }
+}
+var alertActions = deployApp && !empty(alertEmails) ? [alertGroup.id] : []
+
+// Is it up: the health check from three places every 5 minutes, answer and TLS certificate included
+resource upTest 'Microsoft.Insights/webtests@2022-06-15' = if (deployApp) {
+  name: '${name}-up'
+  location: location
+  tags: union(allTags, {'hidden-link:${insights.id}': 'Resource'})
+  kind: 'standard'
+  properties: {
+    SyntheticMonitorId: '${name}-up'
+    Name: 'Watchfloor ${environment}: health check'
+    Enabled: true
+    Frequency: 300
+    Timeout: 30
+    Kind: 'standard'
+    RetryEnabled: true
+    Locations: [{Id: 'emea-nl-ams-azr'}, {Id: 'emea-gb-db3-azr'}, {Id: 'us-va-ash-azr'}]
+    Request: {RequestUrl: '${appOrigin}/api/v1/health', HttpVerb: 'GET', ParseDependentRequests: false}
+    ValidationRules: {
+      ExpectedHttpStatusCode: 200
+      SSLCheck: true
+      SSLCertRemainingLifetimeCheck: 14
+      ContentValidation: {ContentMatch: '"status":"ok"', IgnoreCase: false, PassIfTextFound: true}
+    }
+  }
+}
+resource upAlert 'Microsoft.Insights/metricAlerts@2018-03-01' = if (deployApp) {
+  name: '${name}-down'
+  location: 'global'
+  tags: allTags
+  properties: {
+    description: 'Watchfloor does not answer its health check from two or more places (or its TLS certificate expires within 14 days).'
+    severity: 1
+    enabled: true
+    scopes: [upTest.id, insights.id]
+    evaluationFrequency: 'PT1M'
+    windowSize: 'PT5M'
+    criteria: {'odata.type': 'Microsoft.Azure.Monitor.WebtestLocationAvailabilityCriteria', webTestId: upTest.id, componentId: insights.id, failedLocationCount: 2}
+    actions: [for g in alertActions: {actionGroupId: g}]
+  }
+}
+
+// Log-based alerts on the app's own output (Container Apps console logs in Log Analytics)
+var appLogs = 'ContainerAppConsoleLogs_CL | where ContainerAppName_s == "${name}"'
+var logAlerts = [
+  {
+    key: 'errors'
+    title: 'Many server errors'
+    description: 'The API logged 10 or more errors in 15 minutes.'
+    severity: 2
+    query: '${appLogs} | where Log_s has \'"level":50\' or Log_s has \'"level":60\''
+    threshold: 10
+    window: 'PT15M'
+  }
+  {
+    key: 'jobs'
+    title: 'A background job keeps failing'
+    description: 'Scheduled jobs (deadline check, handover reminder, statistics, clean-up) or the job runner failed 3 or more times in 30 minutes.'
+    severity: 2
+    query: '${appLogs} | where Log_s has \'"stream":"jobs"\' and Log_s has \'"outcome":"failed"\''
+    threshold: 3
+    window: 'PT30M'
+  }
+  {
+    key: 'chat'
+    title: 'Teams/Slack messages are not getting through'
+    description: '10 or more Teams/Slack delivery attempts failed in 30 minutes (they are retried; see the delivery log in Preferences).'
+    severity: 3
+    query: '${appLogs} | where Log_s has \'"stream":"jobs"\' and Log_s has \'"job":"chat-deliver"\''
+    threshold: 10
+    window: 'PT30M'
+  }
+  {
+    key: 'flood'
+    title: 'Many requests refused by the rate limits'
+    description: '200 or more requests were refused by the rate limits in 15 minutes: someone may be flooding the app.'
+    severity: 2
+    query: '${appLogs} | where Log_s has \'rate limit reached\''
+    threshold: 200
+    window: 'PT15M'
+  }
+]
+resource logAlert 'Microsoft.Insights/scheduledQueryRules@2022-06-15' = [for a in logAlerts: if (deployApp) {
+  name: '${name}-${a.key}'
+  location: location
+  tags: allTags
+  properties: {
+    displayName: 'Watchfloor ${environment}: ${a.title}'
+    description: a.description
+    severity: a.severity
+    enabled: true
+    scopes: [logs.id]
+    evaluationFrequency: 'PT5M'
+    windowSize: a.window
+    criteria: {
+      allOf: [
+        {
+          query: a.query
+          timeAggregation: 'Count'
+          operator: 'GreaterThanOrEqual'
+          threshold: a.threshold
+          failingPeriods: {numberOfEvaluationPeriods: 1, minFailingPeriodsToAlert: 1}
+        }
+      ]
+    }
+    autoMitigate: true
+    actions: {actionGroups: alertActions}
+  }
+}]
 
 output appUrl string = appOrigin
 output appName string = deployApp ? app.name : ''
