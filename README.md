@@ -64,11 +64,12 @@ self-contained browser build.
 Sign-in: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`. Endpoints (all `GET`, under
 `/api/v1`, signed in unless noted): `health` (public), `me`, `data-sources`, `workspace`,
 `incidents` (`?open=true&severity=critical,high&status=…&limit=…&cursor=…`),
-`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `runs` (`?state=pending`), `handovers`, `events` (live updates). Writes (same origin only):
+`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `runs` (`?state=pending`), `handovers`, `settings`, `chat` (Teams/Slack channels and delivery log), `events` (live updates). Writes (same origin only):
 `POST /api/v1/incidents` and `POST /api/v1/incidents/:id/commands` ([ADR-0003](docs/adr/0003-incident-commands-locking-live-updates.md));
 `POST /api/v1/incidents/:id/runs` and `POST /api/v1/runs/:id/decision` ([ADR-0004](docs/adr/0004-automation-runs-and-approvals-on-the-server.md));
 `POST /api/v1/alerts/:id/promote` ([ADR-0005](docs/adr/0005-alert-promotion-on-the-server.md));
-`POST /api/v1/handovers` ([ADR-0006](docs/adr/0006-shift-handovers-on-the-server.md)). Request and response
+`POST /api/v1/handovers` ([ADR-0006](docs/adr/0006-shift-handovers-on-the-server.md));
+`POST /api/v1/settings/targets` and `POST /api/v1/chat/test` ([ADR-0007](docs/adr/0007-background-jobs-deadlines-and-chat-delivery.md)). Request and response
 shapes are in `packages/contracts`.
 
 `dist/index.html` is a single self-contained page. Open it directly or host it on
@@ -125,7 +126,7 @@ modules as each area is reworked.
 | Analyst terminal | A command line for investigation over the sample data: `incidents`, `incident`, `alerts`, `host`, `user`, `lookup` (IP, domain or file hash), `logs`, `analysts`, `agents`, `playbooks`, plus `assign`, `note` and `run` (simulated automation) that need `--yes` and the right role. A full page, or a panel docked under any page (Ctrl+`). Several sessions, history, Tab completion, links into the matching pages. No operating-system shell; every command is checked against the role and written to the audit log |
 | Analytics | Separate from the Overview, in four tabs with one filter bar (date range, analyst, team, shift, severity, status) and CSV export. **Operations:** volume, MTTA, MTTR (respond), SLA compliance, backlog and ageing, escalations, categories and coverage gaps, compared with the previous period. **Team performance:** per-analyst assigned, resolved, open, overdue, response times, escalations, severity mix and complexity, with a detail view per analyst. **Workload:** open load weighted by severity and complexity, imbalance flags, unassigned critical incidents, severity × complexity matrix, load across shifts. **Shifts:** activity per shift, carry-over, handover completion, escalations across shifts. Charts drill down to the incidents behind them. Named performance needs its own permission. Data model: [docs/analytics.md](docs/analytics.md) |
 | Reports | Incident summary, response performance, analyst workload, detection coverage and shift activity for this shift, 24 hours or 7 days. Preview as a document, then download or copy CSV, or copy as plain text |
-| Teams & Slack | Preferences tab to choose channels and events (critical incidents, help requests, SLA breaches, agents down, handovers), with a message preview and a simulated delivery log |
+| Teams & Slack | Preferences tab to choose channels and events (critical incidents, help requests, SLA breaches, agents down, handovers), with a message preview and a simulated delivery log. In API mode the server sends real messages to the channels set in its environment (`CHAT_WEBHOOKS`; none by default) and this tab shows them and the delivery log |
 | Wall display | Full-screen, auto-rotating 3D floor with large live counters, for a TV in the SOC |
 
 Most summary cards and chart rows are clickable and open the matching filtered

@@ -100,6 +100,7 @@ model Incident {
   linkedBy   IncidentLink[]   @relation("linkTo")
   correlated CorrelatedAlert[]
   runs       AutomationRun[]
+  alarms     IncidentAlarm[]
 
   @@index([status, updatedAt])
   @@index([severity])
@@ -414,4 +415,56 @@ model HandoverIncident {
   note       String   @default("")
 
   @@index([handoverId, position])
+}
+
+/* ---------- Background jobs (ADR-0007). pg-boss keeps its own tables in the "pgboss" schema. */
+// Team-wide settings, one row per key (for now: "targets", the response targets per severity)
+model TeamSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime
+  updatedBy String?
+}
+
+enum AlarmKind {
+  ack     // no owner within the time to acknowledge
+  resolve // still open after the time to resolve
+}
+
+// A missed response target, recorded once per incident and kind
+model IncidentAlarm {
+  id         Int       @id @default(autoincrement())
+  incidentId String
+  incident   Incident  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  kind       AlarmKind
+  dueAt      DateTime
+  seenAt     DateTime
+  // false when it was first noticed long after the deadline (no timeline entry or message)
+  announced  Boolean
+
+  @@unique([incidentId, kind])
+}
+
+enum DeliveryState {
+  queued
+  sent
+  failed
+}
+
+// One Teams/Slack message to one channel. The webhook address is never stored here.
+model ChatDelivery {
+  id         Int           @id @default(autoincrement())
+  t          DateTime
+  channel    String
+  provider   String
+  event      String
+  title      String
+  body       String
+  incidentId String?
+  state      DeliveryState @default(queued)
+  attempts   Int           @default(0)
+  status     Int?          // the provider's HTTP status on the last attempt
+  sentAt     DateTime?
+
+  @@index([t])
 }

@@ -8,6 +8,7 @@ import {OPEN_STATUSES, WORKSPACE_LIMITS, type Handover, type SignHandover} from 
 import type {AuditLog} from './audit.ts';
 import type {Principal, RequestMeta} from './auth.ts';
 import type {Publish} from './commands.ts';
+import type {Notify} from './chat.ts';
 
 export class HandoverError extends Error {
   constructor(readonly code: 'bad_request', message: string) { super(message); }
@@ -32,7 +33,8 @@ export interface Handovers {
   sign(body: SignHandover, actor: Principal, meta: RequestMeta): Promise<Handover>;
 }
 
-export function shiftHandovers(db: PrismaClient, audit: AuditLog, publish: Publish, now: () => Date = () => new Date()): Handovers {
+export function shiftHandovers(db: PrismaClient, audit: AuditLog, publish: Publish, now: () => Date = () => new Date(),
+  notify: Notify = async () => {}): Handovers {
   return {
     async list(limit = WORKSPACE_LIMITS.handovers) {
       const rows = await db.handover.findMany({include: HANDOVER_INCLUDE, orderBy: [{t: 'desc'}, {id: 'desc'}], take: limit});
@@ -67,6 +69,7 @@ export function shiftHandovers(db: PrismaClient, audit: AuditLog, publish: Publi
       await audit({actorId: actor.userId, actorName: actor.name, action: 'handover.sign', target: `HO-${row.id}`, ...meta,
         details: {open: row.open, opened: row.opened, closed: row.closed, notes: row.incidents.filter(x => x.note).length}});
       publish({type: 'handover.signed', id: row.id});
+      await notify('handover', `${row.shift} handover signed by ${row.by}`, `${row.open} open (${row.breached} past target), ${row.closed} closed this shift. Handed to ${row.to}.`);
       return handoverOut(row);
     },
   };

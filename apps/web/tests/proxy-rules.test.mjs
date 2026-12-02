@@ -13,6 +13,8 @@ const WRITES = [
   '/api/v1/runs/RUN-1020/decision',             // approve or reject (21b approveRun)
   '/api/v1/alerts/990002/promote',              // promote an alert (07c promoteAlertOnServer)
   '/api/v1/handovers',                          // sign a handover (19 signOnServer)
+  '/api/v1/settings/targets',                   // the team's response targets (22c saveTeamTargets)
+  '/api/v1/chat/test',                          // a Teams/Slack test message (22c bindServerChatPane)
   '/api/v1/users/cmabc123def',                  // account changes (24b accessChange)
   '/api/v1/roles/l1',                           // role permissions (24b accessChange)
 ];

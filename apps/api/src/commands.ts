@@ -8,12 +8,13 @@ import {OPEN_STATUSES, PROMOTE_MIN_LEVEL, severityForAlertLevel, type CommandReq
 import type {AuditLog} from './audit.ts';
 import type {Principal, RequestMeta} from './auth.ts';
 import type {PrismaStore} from './db.ts';
+import type {Notify} from './chat.ts';
 
 export class CommandError extends Error {
   constructor(readonly code: 'bad_request' | 'not_found' | 'conflict', message: string, public current?: IncidentDetail) { super(message); }
 }
 export type ChangeEvent = {type: 'incident.changed'; id: string; version: number} | {type: 'run.changed'; id: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'rejected'}
-  | {type: 'alert.changed'; id: number; incident: string} | {type: 'handover.signed'; id: number};
+  | {type: 'alert.changed'; id: number; incident: string} | {type: 'handover.signed'; id: number} | {type: 'settings.changed'};
 export type Publish = (e: ChangeEvent) => void;
 
 const STATUS_LABEL: Record<string, string> = {new: 'New', triage: 'Triage', in_progress: 'In progress', contained: 'Contained', resolved: 'Resolved', false_positive: 'False positive'};
@@ -155,7 +156,14 @@ async function nextIncidentId(tx: Prisma.TransactionClient) {
   return `INC-${ids.reduce((m, r) => Math.max(m, Number(r.id.slice(4)) || 0), 4000) + 1}`;
 }
 
-export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: AuditLog, publish: Publish, now: () => Date = () => new Date()): Commands {
+export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: AuditLog, publish: Publish, now: () => Date = () => new Date(),
+  notify: Notify = async () => {}): Commands {
+  // A new critical or high incident goes to the Teams/Slack channels that want it (ADR-0007)
+  const announceNew = async (inc: IncidentDetail, how: string) => {
+    if (inc.severity === 'critical' || inc.severity === 'high')
+      await notify(inc.severity, `${inc.id} · ${inc.title}`, `${how}. ${inc.severity === 'critical' ? 'Critical' : 'High'} severity on ${inc.host}.`, inc.id);
+    return inc;
+  };
   const conflict = async (id: string) => {
     const current = await store.getIncident(id);
     return new CommandError('conflict', 'Someone else changed this incident first. Here is how it looks now.', current ?? undefined);
@@ -193,7 +201,10 @@ export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: Au
         publish({type: 'incident.changed', id, version: await versionOf(id)});
         if (change.other) publish({type: 'incident.changed', id: change.other.id, version: await versionOf(change.other.id)});
       }
-      return (await store.getIncident(id))!;
+      const after = (await store.getIncident(id))!;
+      if (!change.noop && command.type === 'setHelp' && command.on)
+        await notify('help', `${id} · ${after.title}`, `${actor.name} asked for help. Priority ${after.priority}, ${after.assignee ? `owner ${after.assignee}` : 'no owner yet'}.`, id);
+      return after;
     },
 
     async create(body, actor, meta) {
@@ -220,7 +231,7 @@ export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: Au
       });
       await audit({actorId: actor.userId, actorName: actor.name, action: 'incident.create', target: id, ...meta, details: {severity: body.severity, assigned: !!body.assignee}});
       publish({type: 'incident.changed', id, version: 1});
-      return (await store.getIncident(id))!;
+      return announceNew((await store.getIncident(id))!, `Opened by ${actor.name}`);
     },
 
     // Same result as the web app's promoteAlert: a new incident named after the alert, on its host
@@ -254,7 +265,7 @@ export function incidentCommands(db: PrismaClient, store: PrismaStore, audit: Au
       await audit({actorId: actor.userId, actorName: actor.name, action: 'alert.promote', target: id, ...meta, details: {alert: alertId, level, severity}});
       publish({type: 'incident.changed', id, version: 1});
       publish({type: 'alert.changed', id: alertId, incident: id});
-      return (await store.getIncident(id))!;
+      return announceNew((await store.getIncident(id))!, `Promoted from alert ${alertId} by ${actor.name}`);
     },
   };
 }

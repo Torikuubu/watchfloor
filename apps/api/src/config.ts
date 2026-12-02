@@ -2,10 +2,29 @@
    The names are a shared contract: document every one in .env.example.
    Error messages name the variable and the rule, never the value (it may be a secret). */
 import {z} from 'zod';
+import {CHAT_EVENTS} from '@watchfloor/contracts';
 
 // Still loopback only: sign-in exists, but deployment hardening is phase 6.
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
 const isLoopbackUrl = (u: string) => { try { return LOOPBACK.includes(new URL(u).hostname); } catch { return false; } };
+
+/* A webhook may only point at the provider's own hosts, over https, so a mistyped
+   setting cannot make the server call an address inside the network. */
+const WEBHOOK_HOSTS: Record<'teams' | 'slack', RegExp> = {
+  slack: /^hooks\.slack\.com$/,
+  teams: /^([a-z0-9-]+\.)*(webhook\.office\.com|logic\.azure\.com|powerplatform\.com)$/,
+};
+export const webhookAllowed = (provider: 'teams' | 'slack', url: string) => {
+  try { const u = new URL(url); return u.protocol === 'https:' && !u.username && !u.password && (u.port === '' || u.port === '443') && WEBHOOK_HOSTS[provider].test(u.hostname); }
+  catch { return false; }
+};
+const ChatChannelConfig = z.object({
+  name: z.string().min(1).max(60),
+  provider: z.enum(['teams', 'slack']),
+  url: z.string().max(2000),
+  events: z.array(z.enum(CHAT_EVENTS)).min(1),
+}).strict().refine(c => webhookAllowed(c.provider, c.url), {message: 'the webhook must be an https address on the provider\'s own hosts', path: ['url']});
+export type ChatChannelConfig = z.infer<typeof ChatChannelConfig>;
 
 const Env = z.object({
   DATABASE_URL: z.string().url().refine(u => u.startsWith('postgresql://') || u.startsWith('postgres://'), 'must be a postgresql:// URL'),
@@ -27,6 +46,18 @@ const Env = z.object({
   SESSION_MAX_HOURS: z.coerce.number().int().min(1).max(72).default(12),
   // The provider username that becomes administrator at sign-in while no active administrator exists
   BOOTSTRAP_ADMIN_USERNAME: z.string().min(1).optional(),
+
+  // Teams/Slack channels (ADR-0007), as JSON. Unset: nothing is sent. Webhook addresses are secrets.
+  CHAT_WEBHOOKS: z.string().optional().transform((s, ctx) => {
+    if (!s || !s.trim()) return [];
+    let v: unknown;
+    try { v = JSON.parse(s); } catch { ctx.addIssue({code: 'custom', message: 'must be a JSON array of channels'}); return z.NEVER; }
+    const r = z.array(ChatChannelConfig).max(20).safeParse(v);
+    if (!r.success) { ctx.addIssue({code: 'custom', message: `invalid channel: ${r.error.issues[0]?.path.join('.')} ${r.error.issues[0]?.message}`}); return z.NEVER; }
+    const names = r.data.map(c => c.name);
+    if (new Set(names).size !== names.length) { ctx.addIssue({code: 'custom', message: 'channel names must be different'}); return z.NEVER; }
+    return r.data;
+  }),
 });
 export type Config = z.infer<typeof Env>;
 

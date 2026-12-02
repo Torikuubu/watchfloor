@@ -23,7 +23,7 @@ function renderPrefs(){
       <div class="sla-grid">${Object.keys(SEV_LABEL).map(s => `<div class="field"><label for="sla-${s}">${SEV_LABEL[s]}</label><input class="input" type="number" min="5" id="sla-${s}" data-sla-key="${s}" value="${prefs.sla[s]}"></div>`).join('')}</div></div>
       <div class="card"><div class="card-h"><h2>Time to acknowledge</h2><span class="muted">minutes · target for first assignment</span></div>
       <div class="sla-grid">${Object.keys(SEV_LABEL).map(s => `<div class="field"><label for="ack-${s}">${SEV_LABEL[s]}</label><input class="input" type="number" min="1" id="ack-${s}" data-ack-key="${s}" value="${prefs.ack[s]}"></div>`).join('')}</div></div>
-      <div class="note">A desk turns red when its analyst has an open critical or high incident that is not contained, or any incident past its resolve target.</div>`,
+      <div class="note">A desk turns red when its analyst has an open critical or high incident that is not contained, or any incident past its resolve target.</div>${teamTargetsNote()}`,
     floor: `<div class="card">
       ${set('Default floor view','Which view opens first on the Analyst floor page.', `<select class="select" id="pFloorMode"><option value="3d">3D room</option><option value="2d">2D plan</option></select>`, 'pFloorMode')}
       ${set('Name labels','Show analyst names above desks.', tog('pLabels', prefs.labels), 'pLabels')}
@@ -50,7 +50,7 @@ function renderPrefs(){
       <div class="setting"><div class="txt"><b>Connection</b><span id="connResult">This preview runs on sample data and does not contact any server.</span></div><button class="btn" id="pTest">Test connection</button></div>
     </div>
     <div class="note">Passwords and tokens are never stored in the browser. In a real build, a small backend holds the Wazuh credentials and the dashboard talks only to that backend.</div>`,
-    chat: prefTab === 'chat' ? chatPane() : '',
+    chat: prefTab === 'chat' ? (SERVER_SETTINGS ? serverChatPane() : chatPane()) : '',
     data: dataPane(set) + `<div class="card">
       ${set('Copy incidents as JSON','Copies every incident to your clipboard.', `<button class="btn" id="pCopy">Copy JSON</button>`)}
       ${set('Reset preferences','Restore every setting on this page to its default.', `<button class="btn danger" id="pResetPrefs">Reset preferences</button>`)}
@@ -73,8 +73,14 @@ function renderPrefs(){
   bind('pFloorMode','floorMode'); bind('pLabels','labels'); bind('pPulse','pulse'); bind('pAuto','autoRotate'); bind('pShadows','shadows', applyShadows);
   bind('pNCrit','notifyCritical'); bind('pNHelp','notifyHelp'); bind('pNAssign','notifyAssign'); bind('pNResolve','notifyResolve');
   bind('pApi','wazuhApi'); bind('pIdx','indexer'); bind('pUser','apiUser'); bind('pTls','verifyTls');
-  $$('[data-sla-key]', v).forEach(el => el.addEventListener('change', () => { prefs.sla[el.dataset.slaKey] = el.value = clampInt(el.value, 5, 100000, prefs.sla[el.dataset.slaKey]); savePrefs(); toast('Saved', 'SLA targets updated', 'var(--st-available)'); scheduleRefresh(); }));
-  $$('[data-ack-key]', v).forEach(el => el.addEventListener('change', () => { prefs.ack[el.dataset.ackKey] = el.value = clampInt(el.value, 1, 100000, prefs.ack[el.dataset.ackKey]); savePrefs(); toast('Saved', '', 'var(--st-available)'); }));
+  // API mode: the targets are the team's and are saved on the server (22c-server-settings.js)
+  if (SERVER_SETTINGS) $$('[data-sla-key],[data-ack-key]', v).forEach(el => el.addEventListener('change', async () => {
+    const kind = el.dataset.slaKey ? 'sla' : 'ack', sev = el.dataset.slaKey || el.dataset.ackKey;
+    const minutes = clampInt(el.value, kind === 'sla' ? 5 : 1, 100000, prefs[kind][sev]);
+    if (!(await saveTeamTargets(kind, sev, minutes))) el.value = prefs[kind][sev];
+  }));
+  else $$('[data-sla-key]', v).forEach(el => el.addEventListener('change', () => { prefs.sla[el.dataset.slaKey] = el.value = clampInt(el.value, 5, 100000, prefs.sla[el.dataset.slaKey]); savePrefs(); toast('Saved', 'SLA targets updated', 'var(--st-available)'); scheduleRefresh(); }));
+  if (!SERVER_SETTINGS) $$('[data-ack-key]', v).forEach(el => el.addEventListener('change', () => { prefs.ack[el.dataset.ackKey] = el.value = clampInt(el.value, 1, 100000, prefs.ack[el.dataset.ackKey]); savePrefs(); toast('Saved', '', 'var(--st-available)'); }));
   $$('[data-seat]', v).forEach(el => el.addEventListener('change', () => {
     const a = analystById[el.dataset.seat], to = el.value, other = analystAtDesk(to);
     if (other && other !== a) other.desk = a.desk;
@@ -85,8 +91,8 @@ function renderPrefs(){
   lockIf('[data-sla-key],[data-ack-key]', 'settings.sla');
   lockIf('#pApi,#pIdx,#pUser,#pTls,#pTest', 'settings.integrations');
   lockIf('[data-seat]', 'floor.manage');
-  const needs = {sla:['settings.sla','change SLA targets'], integrations:['settings.integrations','change the Wazuh connection'], floor:['floor.manage','change seating'], chat:['settings.notifications','change Teams and Slack alerts']}[prefTab];
-  if (prefTab === 'chat') bindChatPane(v);
+  const needs = {sla:['settings.sla','change SLA targets'], integrations:['settings.integrations','change the Wazuh connection'], floor:['floor.manage','change seating'], chat:SERVER_SETTINGS ? null : ['settings.notifications','change Teams and Slack alerts']}[prefTab];
+  if (prefTab === 'chat') (SERVER_SETTINGS ? bindServerChatPane : bindChatPane)(v);
   if (needs && !can(needs[0])) $('.prefs-pane', v).insertAdjacentHTML('afterbegin', `<div class="perm-note">${ICON.lock}<span>Your role (${esc(roleOf(me()).name)}) can see these settings but can't ${needs[1]}.</span></div>`);
   const t = $('#pTest', v); if (t) t.addEventListener('click', () => { $('#connResult').textContent = `Not tested: this preview cannot reach ${prefs.wazuhApi}. Run Watchfloor with a backend inside your lab network to connect.`; });
   bindDataPane(v);

@@ -20,4 +20,32 @@ describe('configuration', () => {
       expect(String(e)).not.toContain('s3cret');
     }
   });
+
+  it('Teams/Slack: unset means no channels', () => {
+    expect(loadConfig({...OIDC, DATABASE_URL: DB}).CHAT_WEBHOOKS).toEqual([]);
+    expect(loadConfig({...OIDC, DATABASE_URL: DB, CHAT_WEBHOOKS: ' '}).CHAT_WEBHOOKS).toEqual([]);
+  });
+  it("Teams/Slack: webhooks only on the providers' own https hosts", () => {
+    const ok = [{name: 'a', provider: 'slack', url: 'https://hooks.slack.com/services/T0/B0/xyz', events: ['breach']},
+      {name: 'b', provider: 'teams', url: 'https://contoso.webhook.office.com/webhookb2/abc', events: ['critical']},
+      {name: 'c', provider: 'teams', url: 'https://prod-01.westeurope.logic.azure.com:443/workflows/abc', events: ['help']}];
+    expect(loadConfig({...OIDC, DATABASE_URL: DB, CHAT_WEBHOOKS: JSON.stringify(ok)}).CHAT_WEBHOOKS.map(c => c.name)).toEqual(['a', 'b', 'c']);
+    for (const url of ['http://hooks.slack.com/services/x', 'https://hooks.slack.com.evil.test/x', 'https://127.0.0.1/hook', 'https://intranet.local/hook',
+      'https://user:pw@hooks.slack.com/x', 'https://hooks.slack.com:8443/x']) {
+      const bad = JSON.stringify([{name: 'a', provider: 'slack', url, events: ['breach']}]);
+      expect(() => loadConfig({...OIDC, DATABASE_URL: DB, CHAT_WEBHOOKS: bad}), url).toThrow(/CHAT_WEBHOOKS/);
+    }
+    // a Slack address is not accepted for a Teams channel
+    expect(() => loadConfig({...OIDC, DATABASE_URL: DB, CHAT_WEBHOOKS: JSON.stringify([{...ok[0], provider: 'teams'}])})).toThrow(/CHAT_WEBHOOKS/);
+  });
+  it('Teams/Slack: bad settings are named without showing the address', () => {
+    for (const v of ['not json', JSON.stringify([{name: 'a', provider: 'slack', url: 'https://hooks.slack.com/services/SECRET123', events: []}]),
+      JSON.stringify([{name: 'a', provider: 'slack', url: 'http://hooks.slack.com/SECRET123', events: ['test']}]),
+      JSON.stringify([{name: 'a', provider: 'slack', url: 'https://hooks.slack.com/a', events: ['test']}, {name: 'a', provider: 'slack', url: 'https://hooks.slack.com/SECRET123', events: ['test']}])]) {
+      let msg = '';
+      try { loadConfig({...OIDC, DATABASE_URL: DB, CHAT_WEBHOOKS: v}); } catch (e) { msg = String(e); }
+      expect(msg).toMatch(/CHAT_WEBHOOKS/);
+      expect(msg).not.toContain('SECRET123');
+    }
+  });
 });

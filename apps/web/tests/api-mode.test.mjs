@@ -39,6 +39,7 @@ function workspace(){
       counts:{opened:3, closed:2, open:1, breached:0, help:0, down:1},
       incidents:[{id:'INC-90001', title:'SSH brute force followed by successful login', priority:'P2', owner:null, status:'in_progress', note:'Watch the VPN'}],
       observations:'Quiet', pending:'INC-90001: Block 203.0.113.9', nextSteps:'Check backups'}],
+    settings:{targets:{sla:{critical:45, high:180, medium:720, low:2880}, ack:{critical:10, high:30, medium:120, low:480}}, updatedAt:iso(now - 3600e3), updatedBy:'Ada Admin'},
     sources:[{name:'Sample data', kind:'sample', connected:true, description:'Generated demo data'}],
   };
 }
@@ -215,6 +216,56 @@ test('someone else\'s handover is fetched when the server announces it', async (
   await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
   assert.deepEqual(plain(sent.map(s => s.url)), ['/api/v1/handovers']);
   assert.deepEqual(plain(wf('handovers').map(h => h.by)), ['Kofi Mensah', 'Ama Owusu']);
+});
+
+test('in API mode the response targets are the team\'s, from the server', () => {
+  const wf = load({boot:{mode:'api', workspace:workspace()}});
+  assert.equal(wf('prefs').sla.critical, 45);
+  assert.equal(wf('prefs').ack.critical, 10);
+  assert.equal(wf('teamTargetsMeta').updatedBy, 'Ada Admin');
+  // a malformed answer changes nothing
+  assert.equal(wf('applyTeamSettings')({targets:{sla:{critical:'soon'}}}), false);
+  assert.equal(wf('prefs').sla.critical, 45);
+});
+
+test('changing a target sends the whole set to the server; a refusal keeps the old value', async () => {
+  const stored = {targets:{sla:{critical:30, high:180, medium:720, low:2880}, ack:{critical:10, high:30, medium:120, low:480}}, updatedAt:iso(now), updatedBy:'Ada Admin'};
+  const ok = withServer(() => reply(200, stored));
+  assert.equal(await ok.wf('saveTeamTargets')('sla', 'critical', 30), true);
+  assert.deepEqual(plain(ok.sent), [{url:'/api/v1/settings/targets', method:'POST', body:stored.targets}]);
+  assert.equal(ok.wf('prefs').sla.critical, 30);
+  const no = withServer(() => reply(403, {error:{code:'forbidden', message:'Your role does not include "settings.sla".'}}));
+  assert.equal(await no.wf('saveTeamTargets')('sla', 'critical', 30), false);
+  assert.equal(no.wf('prefs').sla.critical, 45);
+  assert.match(no.toasts[0], /settings\.sla/);
+});
+
+test('in API mode Teams/Slack messages are the server\'s job: nothing is simulated in the page', () => {
+  const {wf} = withServer(() => reply(200, {}));
+  const before = wf('deliveries').length;
+  wf('chatNotify')('critical', 'New critical incident', 'x', 'INC-90001');
+  assert.equal(wf('deliveries').length, before);
+});
+
+test('when the team\'s targets change, the page fetches them', async () => {
+  const fresh = {targets:{sla:{critical:20, high:180, medium:720, low:2880}, ack:{critical:5, high:30, medium:120, low:480}}, updatedAt:iso(now), updatedBy:'Kofi'};
+  const {wf, sent} = withServer(() => reply(200, fresh));
+  let es = null;
+  wf('globalThis').EventSource = class { constructor(){ es = this; } close(){} };
+  wf('startLiveUpdates')();
+  es.onmessage({data:JSON.stringify({type:'settings.changed'})});
+  await new Promise(r => setTimeout(r, 0)); await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(plain(sent.map(s => s.url)), ['/api/v1/settings']);
+  assert.equal(wf('prefs').sla.critical, 20);
+});
+
+test('browser mode keeps personal targets and simulated deliveries', () => {
+  const wf = load({});
+  assert.equal(wf('SERVER_SETTINGS'), false);
+  assert.equal(wf('prefs').sla.critical, 60);
+  const before = wf('deliveries').length;
+  wf('chatNotify')('critical', 'New critical incident', 'x', 'INC-1');
+  assert.ok(wf('deliveries').length >= before);
 });
 
 test('changes without a server command yet are refused, not made only in this page', () => {

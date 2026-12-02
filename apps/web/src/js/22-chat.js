@@ -11,7 +11,8 @@ const deliveries = [
 ];
 const breachSeen = new Set(incidents.filter(slaBreached).map(i => i.id));
 function chatNotify(ev, title, body, incId){
-  if (!ev) return;
+  // In API mode the server sends Teams/Slack messages itself (ADR-0007); nothing is simulated here
+  if (!ev || (API_MODE && !BOOT.error)) return;
   (prefs.channels || []).filter(c => c.on && c.events.includes(ev)).forEach(c => deliveries.unshift({t:now(), ch:c.name, provider:c.provider, ev, title, body, incId}));
   if (deliveries.length > 60) deliveries.length = 60;
   renderChatLog();

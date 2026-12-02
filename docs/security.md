@@ -29,14 +29,14 @@ and do not deploy it where people could mistake it for an access-controlled tool
 | Cross-site scripting | Every value placed into HTML goes through `esc()` (escapes `& < > " '`). Values in attributes and inline styles are either escaped or come from fixed lists. | `src/js/01-utils.js`, all views |
 | Untrusted storage | Everything read back from `localStorage` is validated before use: preferences key by key, users and roles record by record, unknown permissions dropped, sizes capped. Malformed data falls back to defaults instead of breaking the page. | `src/js/01b-validate.js`, `02-prefs.js`, `08-access-model.js` |
 | Input validation | Text inputs are trimmed, stripped of control, zero-width and bidirectional-override characters, and length-limited. Times must be `HH:MM`, numbers are clamped to sensible ranges, URLs must be `http(s)://`. Invalid values are rejected with a message, never silently stored. | `01b-validate.js`, `15-preferences-view.js` and forms |
-| Secrets | No password, API key, token or webhook URL is stored in the browser or in the code. The Wazuh settings hold only addresses and a user name; the page says credentials belong on a backend. Teams and Slack deliveries are simulated and need no webhook. | `15-preferences-view.js` |
+| Secrets | No password, API key, token or webhook URL is stored in the browser or in the code. The Wazuh settings hold only addresses and a user name; the page says credentials belong on a backend. In the browser build Teams and Slack deliveries are simulated and need no webhook; in API mode the server sends them (section 2a). | `15-preferences-view.js` |
 | Third-party scripts | three.js and OrbitControls load from CDNs with Subresource Integrity hashes, so a tampered file is refused. `scripts/sri.mjs` re-checks the hashes. | `src/index.html` |
 | Spreadsheet export | CSV cells that start with `= + - @` are prefixed with `'` so a spreadsheet does not run them as formulas. | `src/js/22b-reports.js` |
 | Simulated actions | Automation never makes a network call. Every run, result and log line is labelled simulated. | `src/js/21b-automation.js` |
 | Analyst terminal | A fixed command registry over sample data: no shell, no `eval`, no network. Each command declares the permission it needs and the interpreter checks it before running; commands that change data need `--yes`, response actions go through the two-person automation approval, and operating-system or response words are refused with guidance. Output is written with `textContent`. Every command (and every denied attempt) goes to the audit log, with anything that looks like a password, token or key masked. | `src/js/32-terminal.js`, `32b-terminal-ui.js` |
 | Code execution | No `eval`, `new Function` or string timers in the app code. (The test harness uses `eval` only to read app internals in Node.) | — |
 
-## 2a. The API today (phases 2 to 4: sign-in, permissions, incident writes, automation runs, alert promotion, handovers)
+## 2a. The API today (phases 2 to 5: sign-in, permissions, incident writes, automation runs, alert promotion, handovers, background jobs)
 
 Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
 
@@ -96,6 +96,19 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   and at most 24 hours ago (tested). A signed handover cannot be edited or deleted through
   the API. Audited with counts only, never the text (tested). Drafts stay in the browser
   that is writing them.
+- **Response targets** ([ADR-0007](adr/0007-background-jobs-deadlines-and-chat-delivery.md)):
+  team-wide; changing them needs `settings.sla`, same origin only, audited with the values
+  before and after (tested).
+- **Teams/Slack delivery** ([ADR-0007](adr/0007-background-jobs-deadlines-and-chat-delivery.md)):
+  real, and off until channels are set in `CHAT_WEBHOOKS`. Webhook addresses are secrets:
+  they stay in the server's environment and are never stored, logged, audited or sent to
+  the browser (tested). They must be https on the providers' own hosts, so a mistyped
+  setting cannot make the server call an internal address (tested); start-up errors name
+  the setting, never the address (tested). Requests follow no redirects and time out after
+  10 seconds. Messages carry incident IDs, titles and priorities, never notes or evidence.
+  Seeing the channels and the delivery log, and sending a test, need `settings.integrations`.
+- **Background jobs** run in the API process on pg-boss (schema `pgboss`). The deadline
+  check writes as "Watchfloor", and its timeline entries and audit events say so.
 - **Live updates** (`GET /api/v1/events`, server-sent events) need `incidents.view`
   and carry only IDs, versions and states, never content. The session is re-checked every 30 seconds
   without counting as activity, so an open tab does not keep a session alive.

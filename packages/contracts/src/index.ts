@@ -370,12 +370,41 @@ export const SignHandover = z.object({
 }).strict();
 export type SignHandover = z.infer<typeof SignHandover>;
 
+/* ---------- Team settings (ADR-0007): response targets in minutes, per severity.
+   Everyone signed in reads them; settings.sla changes them. */
+const Minutes = (min: number) => z.number().int().min(min).max(100000);
+const PerSeverity = (min: number) => z.object({critical: Minutes(min), high: Minutes(min), medium: Minutes(min), low: Minutes(min)}).strict();
+export const TeamTargets = z.object({
+  sla: PerSeverity(5),   // time to resolve
+  ack: PerSeverity(1),   // time to acknowledge (first owner)
+}).strict();
+export type TeamTargets = z.infer<typeof TeamTargets>;
+export const DEFAULT_TARGETS: TeamTargets = {sla: {critical: 60, high: 240, medium: 720, low: 2880}, ack: {critical: 15, high: 30, medium: 120, low: 480}};
+export const TeamSettings = z.object({targets: TeamTargets, updatedAt: Timestamp.nullable(), updatedBy: z.string().nullable()});
+export type TeamSettings = z.infer<typeof TeamSettings>;
+
+/* ---------- Teams/Slack delivery (ADR-0007). Channels are set in the server's environment;
+   webhook addresses never leave the server. */
+export const CHAT_EVENTS = ['critical', 'high', 'help', 'breach', 'handover', 'test'] as const;
+export type ChatEvent = (typeof CHAT_EVENTS)[number];
+export const ChatChannel = z.object({name: z.string(), provider: z.enum(['teams', 'slack']), events: z.array(z.enum(CHAT_EVENTS))});
+export const ChatDelivery = z.object({
+  id: z.number().int().positive(), t: Timestamp, channel: z.string(), provider: z.enum(['teams', 'slack']), event: z.enum(CHAT_EVENTS),
+  title: z.string(), body: z.string(), incident: IncidentId.nullable(),
+  state: z.enum(['queued', 'sent', 'failed']), status: z.number().int().nullable(), sentAt: Timestamp.nullable(),
+});
+export type ChatDelivery = z.infer<typeof ChatDelivery>;
+// GET /api/v1/chat (settings.integrations)
+export const ChatOverview = z.object({channels: z.array(ChatChannel), deliveries: z.array(ChatDelivery)});
+export type ChatOverview = z.infer<typeof ChatOverview>;
+
 // GET /api/v1/events (server-sent events). Events carry IDs and states only, no content.
 export const ServerEvent = z.discriminatedUnion('type', [
   z.object({type: z.literal('incident.changed'), id: IncidentId, version: z.number().int().positive()}),
   z.object({type: z.literal('run.changed'), id: RunId, state: z.enum(RUN_STATES)}),
   z.object({type: z.literal('alert.changed'), id: z.number().int().nonnegative(), incident: IncidentId}),
   z.object({type: z.literal('handover.signed'), id: z.number().int().positive()}),
+  z.object({type: z.literal('settings.changed')}),
   z.object({type: z.literal('hello'), at: Timestamp}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
@@ -391,6 +420,8 @@ export const Workspace = z.object({
   runs: z.array(AutomationRun).max(WORKSPACE_LIMITS.runs + 200),
   // the newest signed handovers (ADR-0006)
   handovers: z.array(Handover).max(WORKSPACE_LIMITS.handovers),
+  // the team's response targets (ADR-0007)
+  settings: TeamSettings,
   sources: z.array(DataSource),
 });
 export type Workspace = z.infer<typeof Workspace>;

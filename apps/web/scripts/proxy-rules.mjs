@@ -3,6 +3,7 @@
 // add it here and to tests/proxy-rules.test.mjs.
 export const PROXIED = /^\/(api|auth)\//;
 // Sign-out, creating an incident, commands or a run request on one incident,
-// a decision on one run, promoting one alert, signing a handover, and changing one account or role
-export const WRITES = /^\/(auth\/logout|api\/v1\/handovers|api\/v1\/incidents(\/INC-\d{1,8}\/(commands|runs))?|api\/v1\/runs\/RUN-\d{1,8}\/decision|api\/v1\/alerts\/\d{1,10}\/promote|api\/v1\/(users|roles)\/[\w-]{1,40})$/;
+// a decision on one run, promoting one alert, signing a handover, the team's response targets,
+// a Teams/Slack test message, and changing one account or role
+export const WRITES = /^\/(auth\/logout|api\/v1\/handovers|api\/v1\/settings\/targets|api\/v1\/chat\/test|api\/v1\/incidents(\/INC-\d{1,8}\/(commands|runs))?|api\/v1\/runs\/RUN-\d{1,8}\/decision|api\/v1\/alerts\/\d{1,10}\/promote|api\/v1\/(users|roles)\/[\w-]{1,40})$/;
 export const forwards = (method, url) => ['GET', 'HEAD'].includes(method) || (method === 'POST' && WRITES.test(url || ''));

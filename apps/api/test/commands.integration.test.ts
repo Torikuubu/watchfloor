@@ -171,7 +171,7 @@ describe('linking incidents', () => {
     const other = await new PrismaStore(db).getIncident(b!.id);
     expect(other!.links).toContainEqual(expect.objectContaining({incident: a!.id, status: 'confirmed'}));
     expect(other!.version).toBe(b!.version + 1);
-    expect(published.map(e => e.id).sort()).toEqual([a!.id, b!.id].sort());
+    expect(published.map(e => ('id' in e ? e.id : '')).sort()).toEqual([a!.id, b!.id].sort());
   });
 });
 
