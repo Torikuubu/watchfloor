@@ -1,0 +1,65 @@
+/* ---------- Relationship map: 3D investigation space (34c-relmap-3d.js) */
+.rm-3d-slot,.rm-3d{position:absolute;inset:0}
+.rm-3d canvas{display:block;width:100%;height:100%;outline:none;cursor:grab;touch-action:none}
+.rm-3d canvas:focus-visible{box-shadow:inset 0 0 0 2px var(--rm-accent)}
+.rmx.is-3d{background:#0a111f}
+.r3-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.r3-lbl{position:absolute;left:0;top:0;display:inline-flex;align-items:center;gap:5px;max-width:240px;padding:3px 9px 3px 6px;border-radius:999px;
+  background:rgba(10,17,31,.78);border:1px solid color-mix(in srgb,var(--c) 38%,transparent);color:var(--rm-ink);font-size:11.5px;line-height:1.3;white-space:nowrap;
+  pointer-events:auto;cursor:pointer;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);transition:opacity .18s;will-change:transform}
+.r3-lbl svg{width:13px;height:13px;flex:none;fill:none;stroke:var(--c);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.r3-lbl span{overflow:hidden;text-overflow:ellipsis}
+.r3-lbl.t-incident{padding:4px 11px 4px 7px;font-size:12px;border-color:color-mix(in srgb,var(--c) 60%,transparent);box-shadow:0 4px 14px rgba(0,0,0,.25)}
+.r3-lbl.t-incident b{font-family:var(--font-mono);font-weight:600;font-size:11.5px;color:color-mix(in srgb,var(--c) 70%,#fff)}
+.r3-lbl.t-incident span{color:var(--rm-mute)}
+.r3-lbl.compact span{display:none}
+.r3-lbl.t-alert{font-size:10.5px;padding:2px 8px;color:var(--rm-mute)}
+.r3-lbl.off{opacity:0;pointer-events:none}
+.r3-lbl.dim{opacity:.35}
+.r3-lbl.lit{border-color:color-mix(in srgb,var(--c) 75%,transparent)}
+.r3-lbl.sel{background:color-mix(in srgb,var(--c) 22%,rgba(10,17,31,.9));border-color:var(--c);font-weight:600;z-index:2}
+.r3-tip{position:absolute;left:0;top:0;z-index:4;max-width:290px;padding:9px 12px;border-radius:11px;background:rgba(10,17,31,.95);border:1px solid var(--rm-line);
+  color:var(--rm-ink);font-size:12px;line-height:1.45;pointer-events:none;box-shadow:0 12px 28px rgba(0,0,0,.35)}
+.r3-tip b{display:block;font-size:13px;margin:2px 0}
+.r3-tip-k{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--rm-mute)}
+.r3-tip-m{margin-top:4px;font-size:11px;color:var(--rm-faint)}
+
+/* ---------- Light theme for the whole relationship map (2D and 3D): a genuinely light canvas */
+.rmx.light{--rm-ink:#1c2636;--rm-mute:#5b6a82;--rm-faint:#7d8aa0;--rm-line:rgba(40,62,100,.16);--rm-glass:rgba(255,255,255,.86);--rm-accent:#2f5fd6;
+  --rm-conf:#5a6f94;--rm-inf:#0d8f82;--rm-sus:#c27a06;background:#eef2f8;color:var(--rm-ink)}
+.rmx.light.is-3d{background:#eef2f8}
+.rmx.light .rm-toolbar,.rmx.light .rm-legend,.rmx.light .rm-zoom,.rmx.light .rm-pill{box-shadow:0 6px 20px rgba(30,50,90,.08)}
+.rmx.light .rm-segs{background:rgba(30,50,90,.04)}
+.rmx.light .rm-segs button[aria-pressed="true"],.rmx.light .rm-tb.on,.rmx.light .rm-tb[aria-pressed="true"],.rmx.light .rm-tb[aria-expanded="true"],
+.rmx.light .rm-pill.on,.rmx.light .rm-act[aria-pressed="true"]{color:#1d3f9c;background:rgba(47,95,214,.1);border-color:rgba(47,95,214,.45)}
+.rmx.light .rm-results,.rmx.light .rm-pop{background:#fff;box-shadow:0 18px 40px rgba(30,50,90,.16)}
+.rmx.light .rm-side{background:rgba(255,255,255,.97);box-shadow:-10px 0 30px rgba(30,50,90,.08)}
+.rmx.light .rm-title,.rmx.light .rm-row b,.rmx.light .rm-statgrid b{color:#111a29}
+.rmx.light .rm-badge{background:color-mix(in srgb,var(--c) 12%,#fff)}
+.rmx.light .rm-badge svg{stroke:color-mix(in srgb,var(--c) 85%,#000)}
+.rmx.light .rm-st.st-confirmed{color:#256b48;border-color:rgba(37,107,72,.3);background:rgba(37,107,72,.07)}
+.rmx.light .rm-st.st-inferred{color:#0b7368;border-color:rgba(13,143,130,.3);background:rgba(13,143,130,.06)}
+.rmx.light .rm-st.st-suspected{color:#8f5700;border-color:rgba(194,122,6,.4);background:rgba(194,122,6,.08)}
+.rmx.light .rm-listwrap{background:rgba(255,255,255,.95)}
+.rmx.light .rm-listwrap .tbl th{background:#f3f6fb}
+.rmx.light .rm-listwrap .link-btn,.rmx.light .rm-ev .link-btn{color:#2f5fd6}
+.rmx.light .rm-pill.sample{color:#8f5700;border-color:rgba(194,122,6,.4)}
+.rmx.light .rm-act.primary{color:#fff}
+.rmx.light .rm-act:hover,.rmx.light .rm-row:hover{background:rgba(47,95,214,.06)}
+.rmx.light .rm-dot{box-shadow:none}
+.rmx.light .r3-lbl{background:rgba(255,255,255,.9);color:#1c2636;box-shadow:0 2px 8px rgba(30,50,90,.08)}
+.rmx.light .r3-lbl.t-incident b{color:color-mix(in srgb,var(--c) 80%,#000)}
+.rmx.light .r3-lbl.sel{background:color-mix(in srgb,var(--c) 12%,#fff)}
+.rmx.light .r3-tip{background:rgba(255,255,255,.98);box-shadow:0 12px 28px rgba(30,50,90,.16)}
+/* the 2D map in the light theme */
+.rmx.light .rm-bg{fill:#eef2f8}
+.rmx.light .rm-svg pattern circle{fill:#d3dbe8}
+.rmx.light .rm-ctitle{fill:#2a3548;stroke:#eef2f8}
+.rmx.light .rm-csub{fill:#5b6a82}
+.rmx.light .rm-elbl rect{fill:#fff}
+.rmx.light .rm-lbl rect{fill:rgba(255,255,255,.92);stroke:rgba(40,62,100,.18)}
+.rmx.light .rm-lbl text,.rmx.light .rm-elbl text{fill:#1c2636}
+.rmx.light .rm-edge.st-suspected .rm-elbl text{fill:#8f5700}
+.rmx.light .rm-body{fill:color-mix(in srgb,var(--c) 14%,#fff)}
+.rmx.light .rm-icon{stroke:color-mix(in srgb,var(--c) 85%,#000)}
+@media (prefers-reduced-motion: reduce){.r3-lbl{transition:none}}

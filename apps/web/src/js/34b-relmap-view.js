@@ -22,7 +22,7 @@ const RM_ICON = {
 };
 const rm = {mode:'incident', inc:null, range:'7d', typesBy:{incident:Object.keys(REL_TYPES), global:Object.keys(REL_TYPES).filter(t => t !== 'host')},
   status:Object.keys(REL_STATUS), rel:'all', sev:'all', list:false, sel:null, selKind:null, pathA:null, pathB:null, path:null, expanded:{}, collapsed:{},
-  focus:null, isolate:null, fixed:new Map(), view:{x:0, y:0, k:1}, key:null, panel:typeof innerWidth === 'number' && innerWidth > 1280, legend:true, filtersOpen:false, autoFit:true, layoutSig:null, layout:null, q:''};
+  focus:null, isolate:null, fixed:new Map(), fixed3:new Map(), dim:'3d', view:{x:0, y:0, k:1}, key:null, panel:typeof innerWidth === 'number' && innerWidth > 1280, legend:true, filtersOpen:false, autoFit:true, layoutSig:null, layout:null, q:''};
 const rmIncDefault = () => { const o = incidents.filter(isOpen).sort((a, b) => sevSortKey(a) - sevSortKey(b)); return (o[0] || incidents[0] || {}).id || null; };
 function rmResetFilters(){ rm.typesBy = {incident:Object.keys(REL_TYPES), global:Object.keys(REL_TYPES).filter(t => t !== 'host')}; rm.status = Object.keys(REL_STATUS); rm.rel = 'all'; rm.sev = 'all'; rm.isolate = null; rm.focus = null; }
 // Coming from another page always shows the full picture: filters, focus and isolation are reset
@@ -45,7 +45,7 @@ function rmGraph(){
   const idx = relIndex(), since = now() - RM_RANGES[rm.range][1];
   if (rm.mode === 'incident' && !idx.nodes.has(relKey('incident', rm.inc || ''))) rm.inc = rmIncDefault();
   const key = rm.mode === 'incident' ? 'inc:' + rm.inc : 'global:' + rm.range;
-  if (rm.key !== key){ rm.key = key; rm.fixed = new Map(); rm.autoFit = true; rm.layoutSig = null; }
+  if (rm.key !== key){ rm.key = key; rm.fixed = new Map(); rm.fixed3 = new Map(); rm.autoFit = true; rm.layoutSig = null; }
   const g = rm.mode === 'incident' ? relIncidentView(idx, rm.inc) : relGlobalView(idx, since);
   (rm.expanded[key] || []).forEach(id => relExpand(g, idx, id));
   if (rm.sel && rm.selKind === 'node' && !g.nodes.has(rm.sel) && idx.nodes.has(rm.sel)){ g.nodes.set(rm.sel, idx.nodes.get(rm.sel)); relAdd(g, idx, (idx.adj.get(rm.sel) || []).filter(id => { const e = idx.edges.get(id); return g.nodes.has(e.a) || g.nodes.has(e.b); })); }
@@ -249,13 +249,17 @@ function rmFiltersPop(g){
 /* ---------- Page */
 function renderRelMap(){
   const {idx, g} = rmGraph();
-  const L = rmEnsureLayout(g);
+  // 3D unless the analyst chose 2D, or this browser cannot draw it (then the 2D map, said once)
+  const use3 = rm.dim === '3d' && rm3Available();
+  if (rm.dim === '3d' && !use3 && !rm.said3){ rm.said3 = true; toast('Showing the 2D map', '3D needs WebGL and the 3D library, which are not available here.', 'var(--med)'); }
+  const L = use3 ? null : rmEnsureLayout(g);
   const v = $('#view-relmap'), incOpts = incidents.slice().sort((a, b) => b.created - a.created), nf = rmActiveFilters();
   const c = {}; g.edges.forEach(e => { c[e.status] = (c[e.status] || 0) + 1; });
   const nm = id => { const n = g.nodes.get(id); return n ? rmShort(rmName(n), 28) : 'entity'; };
-  v.innerHTML = `<div class="rmx ${rm.panel ? 'panel-open' : ''}">
-    <div class="rm-canvas" id="rmCanvas">${rm.list ? rmList(g) : g.nodes.size ? rmSvg(g, L) : '<div class="rm-empty"><b>Nothing to show with these filters</b><span>Widen the time range or turn entity types back on.</span><button class="btn sm" id="rmEmptyReset">Reset filters</button></div>'}</div>
+  v.innerHTML = `<div class="rmx ${rm.panel ? 'panel-open' : ''} ${isDark() ? '' : 'light'} ${use3 && !rm.list ? 'is-3d' : ''}">
+    <div class="rm-canvas" id="rmCanvas">${rm.list ? rmList(g) : g.nodes.size ? (use3 ? '<div class="rm-3d-slot" id="rm3dSlot"></div>' : rmSvg(g, L)) : '<div class="rm-empty"><b>Nothing to show with these filters</b><span>Widen the time range or turn entity types back on.</span><button class="btn sm" id="rmEmptyReset">Reset filters</button></div>'}</div>
     <div class="rm-top"><div class="rm-toolbar">
+      <div class="rm-segs" role="group" aria-label="Layout"><button data-rm-dim="3d" aria-pressed="${use3}" title="3D investigation space">3D</button><button data-rm-dim="2d" aria-pressed="${!use3}" title="Flat map">2D</button></div>
       <div class="rm-segs" role="group" aria-label="View"><button data-rm-mode="incident" aria-pressed="${rm.mode === 'incident'}">Incident</button><button data-rm-mode="global" aria-pressed="${rm.mode === 'global'}">Global</button></div>
       ${rm.mode === 'incident' ? `<select class="select rm-incsel" id="rmInc" aria-label="Incident">${incOpts.map(i => `<option value="${esc(i.id)}" ${i.id === rm.inc ? 'selected' : ''}>${esc(i.id)} · ${esc(rmShort(i.title, 30))}${isOpen(i) ? '' : ' (closed)'}</option>`).join('')}</select>` : ''}
       <div class="rm-search"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="rmQ" placeholder="Search entities" autocomplete="off" value="${esc(rm.q)}" aria-label="Search entities"><div class="rm-results" id="rmResults" hidden></div></div>
@@ -273,11 +277,14 @@ function renderRelMap(){
     <aside class="rm-side" aria-label="Details">${rm.panel ? `<button class="rm-side-x" data-rm-panel aria-label="Hide details">${ICON.x}</button><div class="rm-side-b">${rmPanel(g, idx)}</div>` : ''}</aside>
   </div>`;
   const canvas = $('#rmCanvas', v);
-  if (!rm.list && g.nodes.size){
+  if (!rm.list && g.nodes.size && use3){
+    // the panel overlaps the canvas on wide layouts; the 3D picture is centred in the free part
+    if (!rm3Mount($('#rm3dSlot', v), g, idx, rmPanelW())){ rm.dim = '2d'; renderRelMap(); return; }
+  } else if (!rm.list && g.nodes.size){
     if (rm.autoFit){ const r = canvas.getBoundingClientRect(); if (r.width){ rm.view = rmFitTo([...g.nodes.keys()], L, r.width - rmPanelW(), r.height, 70); rm.autoFit = false; rmApplyView(); } }
     rmPlanLabels();
   }
-  rmBind(v, g, idx, L);
+  rmBind(v, g, idx, L, use3);
 }
 // Width the details panel takes from the canvas (none when it is a bottom sheet on narrow layouts)
 const rmPanelW = () => { const x = $('#view-relmap .rmx'); if (!rm.panel || !x) return 0; return x.clientWidth > 980 ? 380 : x.clientWidth > 700 ? 340 : 0; };
@@ -305,12 +312,14 @@ function rmKeepVisible(id){
   rmFly({k:rm.view.k, x:rm.view.x + (W / 2 - sx), y:rm.view.y + ((sheet ? 90 + (H - 90) / 2 : H / 2) - sy)}, 380);
 }
 function rmZoom(f, cx, cy){ const v = rm.view, k = Math.max(.15, Math.min(4, v.k * f)); v.x = cx - (cx - v.x) * k / v.k; v.y = cy - (cy - v.y) * k / v.k; v.k = k; rmApplyView(); clearTimeout(rm.lblT); rm.lblT = setTimeout(rmPlanLabels, 120); }
-function rmBind(v, g, idx, L){
+function rmBind(v, g, idx, L, use3){
   const rerender = () => renderRelMap();
   const on = (sel, ev, fn) => { const el = $(sel, v); if (el) el.addEventListener(ev, fn); };
   const box = () => $('#rmCanvas', v).getBoundingClientRect();
   const select = (id, kind) => { rm.sel = id; rm.selKind = kind; rm.path = null; rm.panel = true; rerender(); };
-  const centreOn = (ids, pad) => { const r = box(); rmFly(rmFitTo(ids, rm.layout, r.width - rmPanelW(), r.height, pad || 90), 480); };
+  const centreOn = (ids, pad) => { if (use3){ rm3Frame(ids); return; } const r = box(); rmFly(rmFitTo(ids, rm.layout, r.width - rmPanelW(), r.height, pad || 90), 480); };
+  const placed = id => use3 ? !!(R3.L && R3.L.pos.has(id)) : !!(rm.layout && rm.layout.pos.has(id));
+  $$('[data-rm-dim]', v).forEach(b => b.addEventListener('click', () => { if (rm.dim === b.dataset.rmDim) return; rm.dim = b.dataset.rmDim; rm.autoFit = true; R3.lastFit = null; rerender(); }));
   $$('[data-rm-mode]', v).forEach(b => b.addEventListener('click', () => { rm.mode = b.dataset.rmMode; rm.sel = null; rm.path = null; rm.pathA = null; rm.focus = null; rm.isolate = null; rerender(); }));
   on('#rmInc', 'change', e => { rm.inc = e.target.value; rm.sel = relKey('incident', rm.inc); rm.selKind = 'node'; rm.path = null; rm.pathA = null; rm.focus = null; rm.isolate = null; rerender(); });
   on('#rmFilterBtn', 'click', () => { rm.filtersOpen = !rm.filtersOpen; rerender(); });
@@ -321,14 +330,14 @@ function rmBind(v, g, idx, L){
   on('#rmRel', 'change', e => { rm.rel = e.target.value; rerender(); });
   on('#rmSev', 'change', e => { rm.sev = e.target.value; rerender(); });
   ['#rmReset', '#rmEmptyReset'].forEach(id => on(id, 'click', () => { rmResetFilters(); rm.range = '7d'; rerender(); }));
-  on('[data-rm-relayout]', 'click', () => { rm.fixed = new Map(); rm.layoutSig = null; rm.autoFit = true; rerender(); });
+  on('[data-rm-relayout]', 'click', () => { rm.fixed = new Map(); rm.fixed3 = new Map(); rm.layoutSig = null; R3.sig = null; R3.lastFit = null; rm.autoFit = true; rerender(); });
   on('[data-rm-list]', 'click', () => { rm.list = !rm.list; rerender(); });
   $$('[data-rm-panel]', v).forEach(b => b.addEventListener('click', () => { rm.panel = !rm.panel; rerender(); }));
   $$('[data-rm-legend]', v).forEach(b => b.addEventListener('click', () => { rm.legend = !rm.legend; rerender(); }));
-  $$('[data-rm-zoom]', v).forEach(b => b.addEventListener('click', () => { const r = box(), f = +b.dataset.rmZoom, vw = rm.view, k = Math.max(.15, Math.min(4, vw.k * f)), cx = (r.width - rmPanelW()) / 2, cy = r.height / 2; rmFly({k, x:cx - (cx - vw.x) * k / vw.k, y:cy - (cy - vw.y) * k / vw.k}, 260); }));
+  $$('[data-rm-zoom]', v).forEach(b => b.addEventListener('click', () => { if (use3){ rm3Zoom(+b.dataset.rmZoom); return; } const r = box(), f = +b.dataset.rmZoom, vw = rm.view, k = Math.max(.15, Math.min(4, vw.k * f)), cx = (r.width - rmPanelW()) / 2, cy = r.height / 2; rmFly({k, x:cx - (cx - vw.x) * k / vw.k, y:cy - (cy - vw.y) * k / vw.k}, 260); }));
   on('[data-rm-fit]', 'click', () => centreOn([...g.nodes.keys()], 70));
   // Panel actions
-  $$('[data-rm-node]', v).forEach(b => b.addEventListener('click', () => { const id = b.dataset.rmNode; select(id, 'node'); if (rm.layout.pos.has(id)) centreOn([...rmNeighbourhood(g, id).n1], 120); }));
+  $$('[data-rm-node]', v).forEach(b => b.addEventListener('click', () => { const id = b.dataset.rmNode; select(id, 'node'); if (placed(id)) centreOn([...rmNeighbourhood(g, id).n1], 120); }));
   $$('[data-rm-edge]', v).forEach(b => b.addEventListener('click', () => select(b.dataset.rmEdge, 'edge')));
   $$('[data-rm-focusnode]', v).forEach(b => b.addEventListener('click', () => { const id = b.dataset.rmFocusnode; if (rm.focus === id){ rm.focus = null; rerender(); return; } rm.focus = id; rm.sel = id; rm.selKind = 'node'; rerender(); centreOn([...rmNeighbourhood(g, id).n1], 110); }));
   $$('[data-rm-isolate]', v).forEach(b => b.addEventListener('click', () => { const id = b.dataset.rmIsolate; rm.isolate = rm.isolate === id ? null : id; rm.sel = id; rm.selKind = 'node'; rm.autoFit = true; rerender(); }));
@@ -347,7 +356,7 @@ function rmBind(v, g, idx, L){
   ['#rmReview', '#rmLink'].forEach(id => on(id, 'submit', e => e.preventDefault()));
   // Search: results in view first, then entities that can be added
   const q = $('#rmQ', v), res = $('#rmResults', v);
-  const pick = id => { rm.q = ''; select(id, 'node'); if (rm.layout && rm.layout.pos.has(id)) centreOn([...rmNeighbourhood(g, id).n1], 120); };
+  const pick = id => { rm.q = ''; select(id, 'node'); if (placed(id)) centreOn([...rmNeighbourhood(g, id).n1], 120); };
   if (q){
     q.addEventListener('input', () => {
       rm.q = q.value; const s = q.value.trim().toLowerCase(); if (!s){ res.hidden = true; return; }

@@ -8,4 +8,5 @@ export * from './shifts.js';
 export * from './terminal-parse.js';
 export * from './relations-graph.js';
 export * from './relmap-layout.js';
+export * from './relmap-space.js';
 export * from './workspace-map.js';

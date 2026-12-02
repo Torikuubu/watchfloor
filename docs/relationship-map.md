@@ -159,3 +159,41 @@ Implemented as planned, with these choices made during testing:
   the campaign stays connected with n-1 suggestions instead of n(n-1)/2, each still stating its reason.
 - Motion: slow dash flow on suspected links, a slow pulse on open critical/high incidents, a rotating ring on
   the selection; all off when the system asks for reduced motion.
+
+## 8. Version 3: the 3D investigation space
+
+### Why
+
+Version 2 was still a flat node-and-edge drawing: clusters had no depth, everything competed for
+the same plane, and the always-dark canvas ignored the light theme.
+
+### What it is (view only; the model, rules, permissions and entry points are unchanged)
+
+- **Layout** (`src/domain/relmap-space.js`, no DOM, unit-tested in `tests/relmap-space.test.mjs`):
+  incidents are raised anchors on a spiral with a fixed gap between clusters, placed next to
+  incidents they share entities or a link with. Their entities sit on rings at heights that mean
+  something: alerts low, hosts and users in the middle, IPs, domains and files higher. Entities
+  shared by several incidents float above the clusters they join. A relaxation pass keeps every
+  pair of entities apart; dragged entities stay put; the same data always gives the same layout.
+- **Meaning without colour alone**: each type has its own shape (faceted gem with a severity
+  ring and a stem for incidents, tetrahedron for alerts, block for hosts, sphere for users,
+  dodecahedron for IPs, octahedron for domains, hexagonal token for files) and an icon on its
+  label. Size carries severity (incidents) or how connected an entity is (others).
+- **Links**: curved; solid for confirmed, dashed teal for inferred, dotted amber for suspected;
+  arrowheads only for relationships that have a direction in the data; highlighted links are drawn
+  as tubes. Pulses run only along links of open critical or high incidents and along what is
+  selected, and stop when the system asks for reduced motion. Nothing new is inferred for the
+  picture: every line is an edge from the model, with its reason and evidence.
+- **Rendering** (`src/js/34c-relmap-3d.js`): three.js r128, already loaded for the 3D floor, so no new
+  dependency. One renderer is kept between clicks, so the camera never jumps; frames are drawn only
+  when something changes. Soft key light with shadows on a ground plane, depth haze scaled to the
+  picture, and HTML labels placed without overlaps (open incidents and highlighted entities first,
+  closed history incidents only up close, at most 24 others).
+- **Interaction**: rotate, pan, zoom; hover lights direct connections with a tooltip; click selects
+  (entity or link) and opens the existing details panel; drag moves an entity; double-click adds
+  more connections. Focus, isolate, collapse and expand clusters, paths, search and reset fly the
+  camera to the result.
+- **2D**: the toolbar switches to the version 2 map, kept as it was. Without WebGL or the 3D library
+  the page uses 2D and says so once.
+- **Themes**: light and dark each have their own canvas, entity colours, link colours, labels and
+  panel. The 2D map follows the theme too now.

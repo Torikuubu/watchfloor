@@ -129,6 +129,8 @@ function resize3D(){
   F3.dirty = true;
 }
 function applySceneTheme(){
+  // the relationship map draws its own scene and chrome per theme
+  if (typeof current !== 'undefined' && current === 'relmap' && typeof renderRelMap === 'function') renderRelMap();
   if (!F3.scene) return;
   const bg = isDark() ? 0x0A0E15 : 0xDDE3EC;
   F3.scene.background = new THREE.Color(bg);
