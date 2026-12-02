@@ -216,6 +216,6 @@ Watchfloor API  ── RBAC check on every request ── append-only audit
 - [x] Every API endpoint checks a permission; tests prove a viewer cannot write (phases 3 and 4)
 - [ ] Audit table is append-only and shipped off the box (append-only and hash-chained done; shipping off the box is phase 6)
 - [ ] Credentials are in a vault; the browser holds none
-- [ ] CSP and security headers are set; SRI hashes verified (`node scripts/sri.mjs`)
+- [x] CSP (no `unsafe-inline` for scripts) and security headers are set; SRI hashes verified (`node scripts/sri.mjs`) (phase 6, ADR-0008)
 - [ ] Simulated-data banners are replaced by a clear data-source indicator showing the real connection state
 - [ ] A security review of the backend has been done

@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:api": "node scripts/build.mjs --api --out dist/api-mode",
     "test": "node --test \"tests/*.test.mjs\"",
     "check": "node scripts/build.mjs --check && node --test \"tests/*.test.mjs\"",
     "dev": "node scripts/dev.mjs",

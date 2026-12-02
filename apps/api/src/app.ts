@@ -16,6 +16,7 @@ import type {Settings} from './settings.ts';
 import type {Chat} from './chat.ts';
 import type {NightlyStats} from './stats.ts';
 import type {DataRetention} from './retention.ts';
+import type {WebPage} from './web.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
 import {safeReturnTo, type Auth, type Principal, type RequestMeta} from './auth.ts';
@@ -26,7 +27,7 @@ const fail = (reply: FastifyReply, code: Code, message: string) => reply.code(ST
 // Field name and the rule that failed, never the value that was sent
 const issues = (e: z.ZodError) => e.issues.map(i => {
   const field = i.path.filter(p => typeof p === 'string').join('.') || 'query';
-  if (i.code === 'invalid_enum_value') return `${field}: must be one of ${i.options.join(', ')}`;
+  if (i.code === 'invalid_value') return `${field}: must be one of ${i.values.map(String).join(', ')}`;
   if (i.code === 'unrecognized_keys') return `unknown parameter${i.keys.length > 1 ? 's' : ''}: ${i.keys.length}`;
   return `${field}: ${i.message.replace(/,? received .*$/i, '')}`;
 }).join('; ');
@@ -49,28 +50,42 @@ export interface AppOptions {
   chat?: Chat;            // Teams/Slack delivery (ADR-0007)
   stats?: NightlyStats;   // nightly statistics (ADR-0007)
   retention?: DataRetention; // the clean-up report (ADR-0007)
+  web?: WebPage;          // the built page, served at / (ADR-0008)
+  hosted?: boolean;       // behind the platform's TLS ingress (ADR-0008): trust one proxy hop, send HSTS
   logLevel?: string;
 }
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
     bodyLimit: 64 * 1024,
+    // Hosted: the client address is the one the platform's ingress adds (one hop), not anything the client sends
+    trustProxy: hosted ? (_address: string, hop: number) => hop < 1 : false,
     // The callback URL carries a one-time code; keep it out of request logs
     disableRequestLogging: false,
   });
   app.register(cookie);
   app.decorateRequest('principal', null);
 
+  // Security headers on every response (ADR-0008). The page sets its own CSP; everything else gets the strictest.
   app.addHook('onSend', async (_req, reply, payload) => {
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('Cache-Control', 'no-store');
-    reply.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    reply.header('X-Frame-Options', 'DENY');
+    reply.header('Cross-Origin-Opener-Policy', 'same-origin');
+    reply.header('Cross-Origin-Resource-Policy', 'same-origin');
+    reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+    if (hosted) reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    if (!reply.hasHeader('Content-Security-Policy')) reply.header('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
     return payload;
   });
+
+  // The page itself (ADR-0008). It holds no data: it signs in and loads everything from the API.
+  if (web) for (const url of ['/', '/index.html']) app.get(url, async (_req, reply) =>
+    reply.header('Content-Security-Policy', web.csp).type('text/html; charset=utf-8').send(web.html));
 
   app.setNotFoundHandler((_req, reply) => fail(reply, 'not_found', 'No such endpoint.'));
   app.setErrorHandler((err, req, reply) => {

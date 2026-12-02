@@ -88,8 +88,10 @@ export function build({check = false, dataMode = 'browser', outDir = DIST} = {})
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)){
   const t = Date.now();
   try {
-    const out = build({check:process.argv.includes('--check'), dataMode:process.argv.includes('--api') ? 'api' : 'browser'});
-    console.log(`Built dist/index.html (${(out.page.length / 1024).toFixed(0)} KB${out.dataMode === 'api' ? ', API mode' : ''}) and dist/artifact.html in ${Date.now() - t} ms`);
+    // --out <folder>: build somewhere other than dist/ (the container image builds the API-mode page into dist/api-mode)
+    const outAt = process.argv.indexOf('--out'), outDir = outAt > 0 && process.argv[outAt + 1] ? path.resolve(process.argv[outAt + 1]) : undefined;
+    const out = build({check:process.argv.includes('--check'), dataMode:process.argv.includes('--api') ? 'api' : 'browser', ...(outDir ? {outDir} : {})});
+    console.log(`Built ${outDir ? path.relative(process.cwd(), outDir) + '/' : 'dist/'}index.html (${(out.page.length / 1024).toFixed(0)} KB${out.dataMode === 'api' ? ', API mode' : ''}) and artifact.html in ${Date.now() - t} ms`);
   } catch (e){
     console.error('Build failed:', e.message);
     process.exit(1);

@@ -9,6 +9,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from './build.mjs';
 import {PROXIED, forwards} from './proxy-rules.mjs';
+import {pageCsp} from './csp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API_MODE = process.argv.includes('--api');
@@ -50,7 +51,9 @@ http.createServer((req, res) => {
   if (!file.startsWith(DIST)){ res.writeHead(403); res.end('Forbidden'); return; }
   fs.readFile(file, (err, data) => {
     if (err){ res.writeHead(404); res.end('Not found'); return; }
-    res.writeHead(200, {'Content-Type':TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control':'no-store'});
+    // API mode: the same Content-Security-Policy the API sends with the page when hosted (ADR-0008)
+    const csp = API_MODE && path.extname(file) === '.html' ? {'Content-Security-Policy':pageCsp(data.toString('utf8'))} : {};
+    res.writeHead(200, {'Content-Type':TYPES[path.extname(file)] || 'application/octet-stream', 'Cache-Control':'no-store', ...csp});
     res.end(data);
   });
 }).listen(PORT, '127.0.0.1', () => console.log(`Watchfloor dev server: http://127.0.0.1:${PORT}${API_MODE ? ` (API mode, forwarding /api/ to 127.0.0.1:${API_PORT})` : ''}`));

@@ -13,8 +13,7 @@ see at a glance who is handling what and who needs help.
 ## Run it
 
 Requires Node.js 22 or later, pnpm 10 (`corepack enable pnpm`, or
-`corepack enable pnpm --install-directory "%APPDATA%
-pm"` without admin rights) and,
+`corepack enable pnpm --install-directory "%APPDATA%\npm"` without admin rights) and,
 for the API, Docker. Run everything from the repository root.
 
 ```sh
@@ -74,6 +73,21 @@ shapes are in `packages/contracts`.
 
 `dist/index.html` is a single self-contained page. Open it directly or host it on
 any static host.
+
+### Container image and CI (phase 6, [ADR-0008](docs/adr/0008-azure-container-apps-entra-id-and-ci.md))
+
+`docker build -t watchfloor .` builds one image that serves the page, the API and the
+background jobs on port 8080, as an unprivileged user. It starts with `DEPLOYMENT=hosted`,
+which requires https for the app and the identity provider and refuses to start
+otherwise. Secrets come from environment variables (Azure Key Vault when hosted), never
+from the image. Database migrations are a separate step with the same image:
+`docker run --rm -e DATABASE_URL=... watchfloor ./node_modules/.bin/prisma migrate deploy`.
+The target is Azure Container Apps with sign-in through Microsoft Entra ID; the Azure
+resources and deployment come next.
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the checks, the integration tests, a
+dependency audit, a secret scan and the image build on every push to `main` and every
+pull request.
 
 ## Project layout
 

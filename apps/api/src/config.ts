@@ -4,7 +4,8 @@
 import {z} from 'zod';
 import {CHAT_EVENTS} from '@watchfloor/contracts';
 
-// Still loopback only: sign-in exists, but deployment hardening is phase 6.
+// DEPLOYMENT=local (the default) listens on this computer only. DEPLOYMENT=hosted (ADR-0008) may
+// listen on every address, behind the platform's TLS ingress, and then requires https everywhere.
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
 const isLoopbackUrl = (u: string) => { try { return LOOPBACK.includes(new URL(u).hostname); } catch { return false; } };
 
@@ -30,8 +31,8 @@ const RetentionDays = z.preprocess(v => (v === '' ? undefined : v), z.coerce.num
 
 const Env = z.object({
   DATABASE_URL: z.string().url().refine(u => u.startsWith('postgresql://') || u.startsWith('postgres://'), 'must be a postgresql:// URL'),
-  API_HOST: z.string().default('127.0.0.1').refine(h => LOOPBACK.includes(h),
-    'must be 127.0.0.1, ::1 or localhost until deployment hardening (phase 6)'),
+  DEPLOYMENT: z.enum(['local', 'hosted']).default('local'),
+  API_HOST: z.string().min(1).default('127.0.0.1'),
   API_PORT: z.coerce.number().int().min(1).max(65535).default(8787),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
@@ -48,6 +49,10 @@ const Env = z.object({
   SESSION_MAX_HOURS: z.coerce.number().int().min(1).max(72).default(12),
   // The provider username that becomes administrator at sign-in while no active administrator exists
   BOOTSTRAP_ADMIN_USERNAME: z.string().min(1).optional(),
+
+  // The folder with the built web app (apps/web/dist/api-mode). Set: the API serves the page itself,
+  // so page, API and sign-in share one origin. Unset: the web dev server serves it.
+  WEB_DIR: z.string().min(1).optional(),
 
   // Data retention (ADR-0007): days to keep each kind of data. Unset: kept, nothing is deleted.
   // Agree the periods with the data protection officer before setting them.
@@ -68,6 +73,16 @@ const Env = z.object({
     if (new Set(names).size !== names.length) { ctx.addIssue({code: 'custom', message: 'channel names must be different'}); return z.NEVER; }
     return r.data;
   }),
+}).superRefine((c, ctx) => {
+  const bad = (path: string, message: string) => ctx.addIssue({code: 'custom', path: [path], message});
+  if (c.DEPLOYMENT === 'local') {
+    if (!LOOPBACK.includes(c.API_HOST)) bad('API_HOST', 'must be 127.0.0.1, ::1 or localhost unless DEPLOYMENT=hosted');
+    return;
+  }
+  // Hosted: the browser reaches the app over https only, and sign-in comes back to the same origin
+  if (!c.APP_ORIGIN.startsWith('https://')) bad('APP_ORIGIN', 'must use https when DEPLOYMENT=hosted');
+  if (!c.OIDC_ISSUER.startsWith('https://')) bad('OIDC_ISSUER', 'must use https when DEPLOYMENT=hosted');
+  if (c.OIDC_REDIRECT_URI !== `${c.APP_ORIGIN}/auth/callback`) bad('OIDC_REDIRECT_URI', 'must be APP_ORIGIN followed by /auth/callback when DEPLOYMENT=hosted');
 });
 export type Config = z.infer<typeof Env>;
 

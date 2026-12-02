@@ -17,6 +17,7 @@ import {handoverReminder} from './reminders.ts';
 import {dataRetention} from './retention.ts';
 import {nightlyStats} from './stats.ts';
 import {admin} from './users.ts';
+import {loadWebPage} from './web.ts';
 
 const config = loadConfig();
 const db = new PrismaClient();
@@ -51,7 +52,9 @@ jobs = await startJobs(config.DATABASE_URL, {checkDeadlines: deadlineCheck(db, a
   remindHandover: handoverReminder(db, audit, chat.notify), dailyStats: () => stats.run(), retention: () => retention.run()});
 
 const app = buildApp({store, auth, commands, events, admin: admin(db, audit), runs, handovers: shiftHandovers(db, audit, publish, undefined, chat.notify),
-  settings: teamSettings(db, audit, publish), chat, stats, retention, version: '0.8.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
+  settings: teamSettings(db, audit, publish), chat, stats, retention, version: '0.9.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL,
+  web: config.WEB_DIR ? loadWebPage(config.WEB_DIR) : undefined, hosted: config.DEPLOYMENT === 'hosted'});
+if (config.WEB_DIR) console.log(`Serving the web app from ${config.WEB_DIR} at ${config.APP_ORIGIN}/`);
 
 const stop = async () => { await app.close(); await jobs?.stop(); await runs.idle(); await db.$disconnect(); process.exit(0); };
 process.on('SIGINT', stop);

@@ -18,10 +18,10 @@
     "@fastify/cookie": "11.0.2",
     "@prisma/client": "6.10.1",
     "@watchfloor/contracts": "workspace:*",
-    "fastify": "5.4.0",
+    "fastify": "5.12.8",
     "openid-client": "6.5.1",
     "pg-boss": "12.38.2",
-    "zod": "3.25.76"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "11.0.3",
