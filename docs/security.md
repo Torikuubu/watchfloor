@@ -16,7 +16,7 @@ would behave, and the interface says so where they appear.
 | "Preview as" another user | A demonstration of role-based screens, not impersonation and not access control. |
 | MFA column | Decorative. There is no sign-in, so nothing is enforced. |
 | Audit log | Kept in `localStorage`, so it can be edited or deleted. It is not tamper-evident. |
-| Two-person approval for automation | Enforced by page code only. A determined user can bypass it. |
+| Two-person approval for automation | In the browser build, enforced by page code only; a determined user can bypass it. In API mode the server enforces it (section 2a). |
 | Sessions | None. There is no expiry or revocation. |
 
 **Rule:** do not put real incident, user, host or calendar data into this build,
@@ -36,7 +36,7 @@ and do not deploy it where people could mistake it for an access-controlled tool
 | Analyst terminal | A fixed command registry over sample data: no shell, no `eval`, no network. Each command declares the permission it needs and the interpreter checks it before running; commands that change data need `--yes`, response actions go through the two-person automation approval, and operating-system or response words are refused with guidance. Output is written with `textContent`. Every command (and every denied attempt) goes to the audit log, with anything that looks like a password, token or key masked. | `src/js/32-terminal.js`, `32b-terminal-ui.js` |
 | Code execution | No `eval`, `new Function` or string timers in the app code. (The test harness uses `eval` only to read app internals in Node.) | — |
 
-## 2a. The API today (phases 2 to 4: sign-in, permissions, incident writes)
+## 2a. The API today (phases 2 to 4: sign-in, permissions, incident writes, automation runs)
 
 Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
 
@@ -78,6 +78,14 @@ Design: [ADR-0002](adr/0002-sign-in-sessions-and-roles.md). What is in place:
   least one active administrator (one change at a time, under a database lock), keeps
   every permission on the Administrator role, and audits each change with before and
   after values (tested).
+- **Automation runs and approval** ([ADR-0004](adr/0004-automation-runs-and-approvals-on-the-server.md)):
+  requesting a run needs `incidents.update`; deciding needs `automation.approve`. The
+  two-person rule compares **account IDs**, not display names, so the person who asked
+  can never approve their own run, even with the permission (tested). Two approvers
+  pressing at once give exactly one decision (tested). Runs are still **simulated**: no
+  call leaves the server, and the log says so. The demo's simulated second approver runs
+  only in the browser build, never in API mode. Runs interrupted by a restart are marked
+  failed with the reason.
 - **Live updates** (`GET /api/v1/events`, server-sent events) need `incidents.view`
   and carry only incident IDs and versions. The session is re-checked every 30 seconds
   without counting as activity, so an open tab does not keep a session alive.

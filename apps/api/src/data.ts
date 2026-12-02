@@ -8,7 +8,7 @@ export interface DataStore {
   getIncident(id: string): Promise<IncidentDetail | null>;
   listAlerts(q: AlertListQuery): Promise<AlertList>;
   dataSources(): Promise<DataSource[]>;
-  workspace(): Promise<Workspace>;
+  workspace(viewerId?: string | null): Promise<Workspace>;
 }
 
 /* Cursors are opaque to clients: base64url of "<sort key>|<id>". Anything that does not

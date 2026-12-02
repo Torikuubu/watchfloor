@@ -99,6 +99,7 @@ model Incident {
   links      IncidentLink[]   @relation("linkFrom")
   linkedBy   IncidentLink[]   @relation("linkTo")
   correlated CorrelatedAlert[]
+  runs       AutomationRun[]
 
   @@index([status, updatedAt])
   @@index([severity])
@@ -332,4 +333,45 @@ model IncidentType {
   technique     String   @default("")
   techniqueName String   @default("")
   description   String   @default("")
+}
+
+/* ---------- Automation runs and two-person approval (ADR-0004). Running is simulated. */
+enum RunState {
+  pending
+  running
+  succeeded
+  failed
+  rejected
+}
+
+model AutomationRun {
+  id            String    @id // RUN-1234
+  incidentId    String
+  incident      Incident  @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  actionId      String    // the response action it runs
+  kind          String    // block, isolate, disable, reset, purge
+  text          String
+  state         RunState
+  requestedBy   String    // display name, for people to read
+  requestedById String?   // the account that asked; the two-person rule compares this, never names
+  requestedAt   DateTime
+  approvedBy    String?
+  approvedById  String?
+  decidedAt     DateTime?
+  finishedAt    DateTime?
+  source        Source
+  log           RunLogEntry[]
+
+  @@index([state, requestedAt])
+  @@index([incidentId])
+}
+
+model RunLogEntry {
+  id    Int           @id @default(autoincrement())
+  runId String
+  run   AutomationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+  t     DateTime
+  text  String
+
+  @@index([runId, t])
 }

@@ -11,7 +11,7 @@ import {PrismaClient, type Prisma} from '@prisma/client';
 const FIXTURE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sample', 'world.json');
 
 type TypeRow = {name: string; severity: 'critical' | 'high' | 'medium' | 'low'; rule: number; level: number; ruleGroups: string; tactic: string; technique: string; techniqueName: string; description: string};
-type W = {analysts: {id: string; name: string; tier?: string}[]; typeCatalogue?: TypeRow[]; types?: string[]; world: {savedAt: number; incidents: any[]; alerts: any[]}};
+type W = {analysts: {id: string; name: string; tier?: string}[]; typeCatalogue?: TypeRow[]; types?: string[]; world: {savedAt: number; incidents: any[]; alerts: any[]; runs?: any[]}};
 
 const str = (v: unknown, d = '') => (typeof v === 'string' ? v : d);
 const strs = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
@@ -52,12 +52,20 @@ export function fixtureToRows(f: W, now = Date.now()) {
     id: a.id, t: at(a.t), level: a.level, rule: a.rule, description: str(a.desc), agent: str(a.agent), ip: str(a.ip), tactic: str(a.tactic),
     incidentId: typeof a.promoted === 'string' && ids.has(a.promoted) ? a.promoted : null, source: 'sample',
   }));
-  return {incidents, alerts};
+  // Automation runs (ADR-0004); sample runs have no requesting account, only a name
+  const RUN_STATES = ['pending', 'running', 'succeeded', 'failed', 'rejected'];
+  const runs = (f.world.runs ?? []).filter(r => ids.has(r.inc) && RUN_STATES.includes(r.state)).map(r => ({
+    run: {id: r.id, incidentId: r.inc, actionId: str(r.act), kind: str(r.kind), text: str(r.text), state: r.state === 'running' ? 'failed' : r.state,
+      requestedBy: str(r.requestedBy, 'Unknown'), requestedById: null, requestedAt: at(r.requestedAt), approvedBy: typeof r.approvedBy === 'string' ? r.approvedBy : null,
+      decidedAt: null, finishedAt: maybe(r.finishedAt), source: 'sample'} satisfies Prisma.AutomationRunCreateManyInput,
+    log: (r.log ?? []).filter((l: any) => typeof l.t === 'number').map((l: any) => ({runId: r.id, t: at(l.t), text: str(l.text)})),
+  }));
+  return {incidents, alerts, runs};
 }
 
 export async function seed(db: PrismaClient, fixturePath = FIXTURE, now = Date.now()) {
   const f = JSON.parse(fs.readFileSync(fixturePath, 'utf8')) as W;
-  const {incidents, alerts} = fixtureToRows(f, now);
+  const {incidents, alerts, runs} = fixtureToRows(f, now);
   await db.$transaction([
     db.alert.deleteMany({where: {source: 'sample'}}),
     db.incident.deleteMany({where: {source: 'sample'}}), // notes, timeline, indicators and actions cascade
@@ -70,13 +78,15 @@ export async function seed(db: PrismaClient, fixturePath = FIXTURE, now = Date.n
     db.incidentLink.createMany({data: incidents.flatMap(x => x.links)}),
     db.correlatedAlert.createMany({data: incidents.flatMap(x => x.correlated)}),
     db.alert.createMany({data: alerts}),
+    db.automationRun.createMany({data: runs.map(x => x.run)}),
+    db.runLogEntry.createMany({data: runs.flatMap(x => x.log)}),
     ...(f.typeCatalogue ?? []).map(t => db.incidentType.upsert({where: {name: t.name}, create: t, update: t})),
     ...f.analysts.map(a => db.analyst.upsert({where: {id: a.id}, create: {id: a.id, name: a.name, tier: a.tier ?? 'L1'}, update: {name: a.name, tier: a.tier ?? 'L1'}})),
     db.dataSource.upsert({where: {name: 'Sample data'},
       create: {name: 'Sample data', kind: 'sample', connected: true, description: 'Generated demo data. Not real people, hosts or events.'},
       update: {kind: 'sample', connected: true}}),
   ]);
-  return {incidents: incidents.length, alerts: alerts.length};
+  return {incidents: incidents.length, alerts: alerts.length, runs: runs.length};
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

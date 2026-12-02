@@ -9,15 +9,16 @@
 // Oldest first: whoever has waited longest is seen first
 const approvalQueue = () => pendingRuns().slice().sort((a, b) => a.requestedAt - b.requestedAt);
 // What this person can decide: their role may approve, and someone else asked (two-person rule)
-const canDecide = r => can('automation.approve') && r.requestedBy !== meName();
+const canDecide = r => can('automation.approve') && !isMyRun(r);
 const approvalsForMe = () => approvalQueue().filter(canDecide);
 // This person's own requests, which need someone else
-const myRequests = () => approvalQueue().filter(r => r.requestedBy === meName());
+const myRequests = () => approvalQueue().filter(isMyRun);
 
 /* In this demo nobody else is signed in, so your own requests would wait forever.
    A simulated shift lead decides them about a minute after you ask, and says so. */
 const SIM_APPROVER = 'Shift lead (simulated)';
 setInterval(() => {
+  if (API_MODE) return; // with the API, real people approve
   myRequests().filter(r => now() - r.requestedAt > 60_000).forEach(r => {
     decideRun(r, true, SIM_APPROVER);
     toast(`${r.id} approved by the simulated shift lead`, r.text, RUN_C.succeeded);
@@ -36,7 +37,7 @@ function renderApprovals(){
   const others = approvalQueue().filter(r => !canDecide(r) && r.requestedBy !== meName()); // roles that cannot approve see these
   const row = r => {
     const i = incidents.find(x => x.id === r.inc), a = AUTO_ACTIONS.find(y => y.id === r.kind);
-    const waited = now() - r.requestedAt, own = r.requestedBy === meName();
+    const waited = now() - r.requestedAt, own = isMyRun(r);
     const btns = !cA ? `<span class="muted" style="font-size:12px">Your role can't approve automation.</span>`
       : own ? `<span class="muted" style="font-size:12px" data-tip="Two-person rule: the person who asked cannot approve. In this demo a simulated shift lead decides about a minute after you ask.">Waiting for a shift lead or L3 analyst</span>`
       : `<button class="btn primary sm" data-approve="${esc(r.id)}">Approve and run</button><button class="btn sm" data-reject="${esc(r.id)}">Reject</button>`;
@@ -60,7 +61,7 @@ function renderApprovals(){
           : "Your role can't approve automation. A shift lead or L3 analyst can."}</div>`}</div>
     </div>
     ${asked.length ? `<div class="card"><div class="card-h" style="flex-wrap:wrap;gap:10px"><h2>Your requests, waiting for someone else</h2><span class="muted">${asked.length}</span></div>
-      <div class="card-b"><p class="muted" style="margin:0 0 10px;font-size:12.5px">The person who asks for an action cannot approve it. A shift lead or L3 analyst decides. In this demo a simulated shift lead decides about a minute after you ask.</p>
+      <div class="card-b"><p class="muted" style="margin:0 0 10px;font-size:12.5px">The person who asks for an action cannot approve it. A shift lead or L3 analyst decides. ${API_MODE ? 'They see it in their Approvals queue now.' : 'In this demo a simulated shift lead decides about a minute after you ask.'}</p>
       <div class="appr-list">${asked.map(row).join('')}</div></div></div>` : ''}
     ${others.length ? `<div class="card"><div class="card-h"><h2>Waiting for approval by others</h2><span class="muted">${others.length}</span></div>
       <div class="card-b"><div class="appr-list">${others.map(row).join('')}</div></div></div>` : ''}

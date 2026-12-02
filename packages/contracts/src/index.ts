@@ -284,20 +284,62 @@ export type CreateIncident = z.infer<typeof CreateIncident>;
 // 409 Conflict: someone else changed the incident first; this is what it looks like now
 export const ConflictBody = ErrorBody.extend({current: z.lazy(() => IncidentDetail)});
 
-// GET /api/v1/events (server-sent events). Events carry no incident content.
+/* ---------- Automation runs and approvals (ADR-0004). Running is simulated: nothing
+   outside Watchfloor is called. The catalogue is shared by the browser and the server. */
+export const AUTOMATIONS = [
+  {id: 'block', label: 'Block indicator', system: 'Firewall / proxy / DNS', pattern: '^(Block|Sinkhole)\\b', approval: false, hint: '"Block" or "Sinkhole"'},
+  {id: 'isolate', label: 'Isolate host', system: 'Endpoint protection (EDR)', pattern: '^Isolate\\b', approval: true, hint: '"Isolate"'},
+  {id: 'disable', label: 'Disable account', system: 'Directory', pattern: '^(Disable|Lock)\\b(?! the task)', approval: true, hint: '"Disable" or "Lock" (accounts)'},
+  {id: 'reset', label: 'Reset password and sessions', system: 'Directory', pattern: '^(Reset|Revoke)\\b', approval: true, hint: '"Reset" or "Revoke"'},
+  {id: 'purge', label: 'Remove message from mailboxes', system: 'Mail', pattern: '^Remove the message from all mailboxes', approval: true, hint: '"Remove the message from all mailboxes"'},
+] as const;
+export type Automation = (typeof AUTOMATIONS)[number];
+// The automation a response action's text matches, if any
+export const automationFor = (actionText: string): Automation | null =>
+  AUTOMATIONS.find(a => new RegExp(a.pattern, 'i').test(actionText)) ?? null;
+
+export const RUN_STATES = ['pending', 'running', 'succeeded', 'failed', 'rejected'] as const;
+export const RunId = z.string().regex(/^RUN-\d{1,8}$/, 'A run ID looks like RUN-1234');
+export const AutomationRun = z.object({
+  id: RunId,
+  incident: IncidentId,
+  action: z.string(),
+  kind: z.enum(['block', 'isolate', 'disable', 'reset', 'purge']),
+  text: z.string(),
+  state: z.enum(RUN_STATES),
+  requestedBy: z.string(),
+  requestedAt: Timestamp,
+  // true when the signed-in person asked for it (they cannot approve it)
+  requestedByMe: z.boolean(),
+  approvedBy: z.string().nullable(),
+  decidedAt: Timestamp.nullable(),
+  finishedAt: Timestamp.nullable(),
+  log: z.array(z.object({t: Timestamp, text: z.string()})),
+});
+export type AutomationRun = z.infer<typeof AutomationRun>;
+export const RunList = z.object({items: z.array(AutomationRun)});
+// POST /api/v1/incidents/:id/runs (incidents.update)
+export const RunRequest = z.object({action: SafeId}).strict();
+// POST /api/v1/runs/:id/decision (automation.approve; not the person who asked)
+export const RunDecision = z.object({approve: z.boolean()}).strict();
+
+// GET /api/v1/events (server-sent events). Events carry IDs and states only, no content.
 export const ServerEvent = z.discriminatedUnion('type', [
   z.object({type: z.literal('incident.changed'), id: IncidentId, version: z.number().int().positive()}),
+  z.object({type: z.literal('run.changed'), id: RunId, state: z.enum(RUN_STATES)}),
   z.object({type: z.literal('hello'), at: Timestamp}),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
 
 /* ---------- Workspace: everything the web app needs to start, in one bounded response.
    Open incidents plus incidents closed in the last 14 days, and the newest alerts. */
-export const WORKSPACE_LIMITS = {closedDays: 14, incidents: 2000, alerts: 400} as const;
+export const WORKSPACE_LIMITS = {closedDays: 14, incidents: 2000, alerts: 400, runs: 300} as const;
 export const Workspace = z.object({
   generatedAt: Timestamp,
   incidents: z.array(IncidentDetail).max(WORKSPACE_LIMITS.incidents),
   alerts: z.array(Alert).max(WORKSPACE_LIMITS.alerts),
+  // the newest automation runs, every pending one included (ADR-0004)
+  runs: z.array(AutomationRun).max(WORKSPACE_LIMITS.runs + 200),
   sources: z.array(DataSource),
 });
 export type Workspace = z.infer<typeof Workspace>;

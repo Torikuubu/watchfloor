@@ -8,6 +8,7 @@ import {loadConfig} from './config.ts';
 import {eventBus} from './events.ts';
 import {PrismaStore} from './db.ts';
 import {admin} from './users.ts';
+import {automationRuns} from './runs.ts';
 
 const config = loadConfig();
 const db = new PrismaClient();
@@ -19,9 +20,13 @@ const provider = await oidcProvider(config).catch(e => {
 const audit = auditLog(db), store = new PrismaStore(db), events = eventBus();
 const auth = databaseAuth(db, provider, audit, config);
 const commands = incidentCommands(db, store, audit, e => events.publish(e));
-const app = buildApp({store, auth, commands, events, admin: admin(db, audit), version: '0.4.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
+const runs = automationRuns(db, audit, e => events.publish(e));
+// Runs that were "running" when the API last stopped cannot finish: record that honestly
+const interrupted = await runs.recoverInterrupted();
+if (interrupted) console.warn(`${interrupted} simulated automation run(s) were interrupted by the last shutdown and are marked failed.`);
+const app = buildApp({store, auth, commands, events, admin: admin(db, audit), runs, version: '0.5.0', appOrigin: config.APP_ORIGIN, logLevel: config.LOG_LEVEL});
 
-const stop = async () => { await app.close(); await db.$disconnect(); process.exit(0); };
+const stop = async () => { await app.close(); await runs.idle(); await db.$disconnect(); process.exit(0); };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 

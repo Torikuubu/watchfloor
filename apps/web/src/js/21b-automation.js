@@ -43,8 +43,50 @@ else (() => {
     r.log.push({t:t + 2 * 60e3, text:'Approved by Shift lead'}, {t:t + 150e3, text:`Simulated ${a.system} call sent`}, {t:r.finishedAt, text:'Simulated result: failed. The target did not respond (sample failure). Retry, or do it by hand and mark the action done.'}); }
 })();
 const pendingRuns = () => RUNS.filter(r => r.state === 'pending');
+// Did the signed-in person ask for this run? In API mode the server says so by account
+// (ADR-0004: names are never compared); in the standalone demo it is the display name.
+const isMyRun = r => API_MODE ? r.mine === true : r.requestedBy === meName();
+
+/* ---------- API mode: runs are requested and decided by the server (ADR-0004) */
+// Replace or add runs from the server, keeping the same objects where they exist
+function applyServerRuns(list, replaceAll){
+  const fresh = list.map(runFromServer);
+  if (replaceAll) RUNS.length = 0;
+  fresh.forEach(r => { const old = RUNS.find(x => x.id === r.id); if (old) Object.assign(old, r); else RUNS.unshift(r); });
+  RUNS.sort((a, b) => b.requestedAt - a.requestedAt);
+  scheduleRefresh();
+  if (current === 'playbooks') renderPlaybooks();
+}
+async function apiRunCall(url, body, done){
+  let r;
+  try { r = await apiFetch(url, {method:'POST', body:JSON.stringify(body)}); }
+  catch(e){ toast('Not sent', 'The Watchfloor API could not be reached.', 'var(--crit)'); return null; }
+  if (!r.ok){ await apiTrouble(r); return null; }
+  const run = await r.json();
+  applyServerRuns([run]);
+  if (done) done(run);
+  return run;
+}
+// Fetches the whole list again (after a live update)
+let runsReload = null;
+function reloadServerRuns(){
+  if (runsReload) return runsReload;
+  runsReload = apiFetch('/api/v1/runs').then(r => r.ok ? r.json() : null).then(b => {
+    if (!b) return;
+    const before = new Set(RUNS.filter(r => r.state === 'pending').map(r => r.id));
+    applyServerRuns(b.items, true);
+    // Tell the approver about requests that are new and theirs to decide
+    RUNS.filter(r => r.state === 'pending' && !before.has(r.id) && !isMyRun(r) && can('automation.approve'))
+      .forEach(r => notify(`${r.id} needs your approval`, `${r.text} (${r.inc}) · asked by ${r.requestedBy} · see Approvals`, RUN_C.pending, r.inc));
+  }).catch(() => {}).finally(() => { runsReload = null; });
+  return runsReload;
+}
 function requestRun(i, x){
   const a = autoFor(x); if (!a || !can('incidents.update')) return;
+  if (API_MODE) return apiRunCall(`/api/v1/incidents/${encodeURIComponent(i.id)}/runs`, {action:x.id}, run => {
+    refetchIncident(i.id);
+    toast(run.state === 'pending' ? 'Approval needed' : 'Running (simulated)', `${run.id} · ${x.text}${run.state === 'pending' ? ' · waiting for a second person' : ''}`, RUN_C[run.state]);
+  });
   if (RUNS.some(r => r.act === x.id && (r.state === 'pending' || r.state === 'running'))){ toast('Already requested', x.text, 'var(--accent)'); return; }
   const r = newRun(i, x, a, meName(), now());
   if (x.state === 'planned') setActionState(i, x, 'in_progress', meName(), false);
@@ -55,7 +97,11 @@ function requestRun(i, x){
 }
 function approveRun(r, ok){
   if (!can('automation.approve') || r.state !== 'pending') return;
-  if (r.requestedBy === meName()){ toast('Needs a second person', 'You requested this run, so someone else has to approve it.', 'var(--st-help)'); return; }
+  if (isMyRun(r)){ toast('Needs a second person', 'You requested this run, so someone else has to approve it.', 'var(--st-help)'); return; }
+  if (API_MODE) return apiRunCall(`/api/v1/runs/${encodeURIComponent(r.id)}/decision`, {approve:!!ok}, run => {
+    refetchIncident(run.incident);
+    toast(`${run.id} ${ok ? 'approved' : 'rejected'}`, run.text, RUN_C[run.state]);
+  });
   decideRun(r, ok, meName());
 }
 // Records the decision of `by` (already checked: allowed, and not the person who asked) and runs it if approved
@@ -104,7 +150,7 @@ function renderRuns(){
       <div class="runs">${list.map(r => { const a = AUTO_ACTIONS.find(y => y.id === r.kind); return `<details class="run" ${r.state === 'pending' || r.state === 'running' ? 'open' : ''}>
         <summary><span class="run-st" style="--c:${RUN_C[r.state]}">${RUN_STATE[r.state]}</span><span class="grow"><b>${esc(r.text)}</b><span class="sub"><span class="mono">${r.id}</span> · ${esc(a.label)} · ${esc(a.system)} · <button class="link-btn mono" data-inc="${r.inc}">${r.inc}</button> · ${esc(r.requestedBy)} · ${fmtDur(now() - r.requestedAt)} ago</span></span><span class="chip">Simulated</span></summary>
         <ol class="run-log">${r.log.map(l => `<li><span class="mono muted">${fmtClockS(l.t)}</span> ${esc(l.text)}</li>`).join('')}</ol>
-        ${r.state === 'pending' ? (cA ? `<div class="actions-row" style="padding:0 16px 14px"><button class="btn primary sm" data-approve="${r.id}">Approve and run</button><button class="btn sm" data-reject="${r.id}">Reject</button>${r.requestedBy === meName() ? '<span class="muted" style="font-size:12px">You requested this, so someone else must approve it.</span>' : ''}</div>` : `<p class="muted" style="margin:0;padding:0 16px 14px;font-size:12.5px">Your role can't approve automation. A shift lead or L3 analyst can.</p>`) : ''}
+        ${r.state === 'pending' ? (cA ? `<div class="actions-row" style="padding:0 16px 14px"><button class="btn primary sm" data-approve="${r.id}">Approve and run</button><button class="btn sm" data-reject="${r.id}">Reject</button>${isMyRun(r) ? '<span class="muted" style="font-size:12px">You requested this, so someone else must approve it.</span>' : ''}</div>` : `<p class="muted" style="margin:0;padding:0 16px 14px;font-size:12.5px">Your role can't approve automation. A shift lead or L3 analyst can.</p>`) : ''}
       </details>`; }).join('') || '<div class="empty">No runs match these filters.</div>'}</div>
     </div>
     <div class="card"><div class="card-h"><h2>Available automations</h2></div><div class="card-b"><div class="list">${AUTO_ACTIONS.map(a => `<div class="item" style="cursor:default"><span class="grow"><span class="title">${esc(a.label)}</span><span class="sub">${esc(a.system)} · offered on actions starting with ${esc(a.hint)}</span></span><span class="chip">${a.approval ? 'Needs approval' : 'Runs straight away'}</span></div>`).join('')}</div></div></div>`;

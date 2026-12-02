@@ -51,8 +51,10 @@ In API mode (`pnpm dev:api-mode`, http://127.0.0.1:5173) the page first loads
 `/api/v1/workspace` through the dev server and starts with it: incidents and alerts
 come from the database and every change to an incident is sent to the API, which
 checks it, stores it and tells other open pages (live updates). Someone else's change
-to the same incident first is shown instead of being overwritten. Agents, people,
-analytics history and automation still use the page's own sample data, and the live
+to the same incident first is shown instead of being overwritten. Automation runs and
+their two-person approval also go through the API, so a request from one person waits
+for a different signed-in person (runs are still simulated). Agents, people and
+analytics history still use the page's own sample data, and the live
 simulation is off; promoting alerts and agent incidents wait for phase 5. If the API is not running the page says so
 in red and falls back to its own sample data. The published artifact is always the
 self-contained browser build.
@@ -60,8 +62,9 @@ self-contained browser build.
 Sign-in: `GET /auth/login`, `GET /auth/callback`, `POST /auth/logout`. Endpoints (all `GET`, under
 `/api/v1`, signed in unless noted): `health` (public), `me`, `data-sources`, `workspace`,
 `incidents` (`?open=true&severity=critical,high&status=…&limit=…&cursor=…`),
-`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `events` (live updates). Writes (same origin only):
-`POST /api/v1/incidents` and `POST /api/v1/incidents/:id/commands` ([ADR-0003](docs/adr/0003-incident-commands-locking-live-updates.md)). Request and response
+`incidents/:id`, `alerts` (`?minLevel=…&limit=…&cursor=…`), `runs` (`?state=pending`), `events` (live updates). Writes (same origin only):
+`POST /api/v1/incidents` and `POST /api/v1/incidents/:id/commands` ([ADR-0003](docs/adr/0003-incident-commands-locking-live-updates.md));
+`POST /api/v1/incidents/:id/runs` and `POST /api/v1/runs/:id/decision` ([ADR-0004](docs/adr/0004-automation-runs-and-approvals-on-the-server.md)). Request and response
 shapes are in `packages/contracts`.
 
 `dist/index.html` is a single self-contained page. Open it directly or host it on

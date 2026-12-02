@@ -12,7 +12,7 @@ import type {PrismaStore} from './db.ts';
 export class CommandError extends Error {
   constructor(readonly code: 'bad_request' | 'not_found' | 'conflict', message: string, public current?: IncidentDetail) { super(message); }
 }
-export type ChangeEvent = {type: 'incident.changed'; id: string; version: number};
+export type ChangeEvent = {type: 'incident.changed'; id: string; version: number} | {type: 'run.changed'; id: string; state: 'pending' | 'running' | 'succeeded' | 'failed' | 'rejected'};
 export type Publish = (e: ChangeEvent) => void;
 
 const STATUS_LABEL: Record<string, string> = {new: 'New', triage: 'Triage', in_progress: 'In progress', contained: 'Contained', resolved: 'Resolved', false_positive: 'False positive'};

@@ -6,10 +6,11 @@ import Fastify, {type FastifyInstance, type FastifyReply, type FastifyRequest} f
 import cookie from '@fastify/cookie';
 import {z} from 'zod';
 import {AlertList, AlertListQuery, COMMAND_PERMISSION, CommandRequest, ConflictBody, CreateIncident, DataSourceList, ErrorBody, Health, IncidentDetail, IncidentId,
-  IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, SignOutResult, UserChange, UserList, UserRecord, Workspace,
-  type Permission} from '@watchfloor/contracts';
+  IncidentList, IncidentListQuery, Me, RoleChange, RoleList, RoleRecord, RUN_STATES, AutomationRun, RunDecision, RunId, RunList, RunRequest,
+  SignOutResult, UserChange, UserList, UserRecord, Workspace, type Permission} from '@watchfloor/contracts';
 import {CommandError, type Commands} from './commands.ts';
 import {AdminError, type Admin} from './users.ts';
+import {RunError, type Runs} from './runs.ts';
 import type {EventBus} from './events.ts';
 import {BadCursor, type DataStore} from './data.ts';
 import {safeReturnTo, type Auth, type Principal, type RequestMeta} from './auth.ts';
@@ -37,12 +38,13 @@ export interface AppOptions {
   commands?: Commands;    // incident writes (phase 4); without it the API is read-only
   events?: EventBus;      // live updates
   admin?: Admin;          // users and roles
+  runs?: Runs;            // automation runs and approvals (ADR-0004)
   logLevel?: string;
 }
 
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
-export function buildApp({store, auth, version, appOrigin, commands, events, admin, logLevel = 'info'}: AppOptions): FastifyInstance {
+export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
     logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
     bodyLimit: 64 * 1024,
@@ -134,7 +136,7 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
   });
 
   // Everything the web app needs to start, in one bounded response
-  app.get('/api/v1/workspace', {preHandler: can('incidents.view')}, async () => Workspace.parse(await store.workspace()));
+  app.get('/api/v1/workspace', {preHandler: can('incidents.view')}, async req => Workspace.parse(await store.workspace(req.principal!.userId)));
 
   app.get('/api/v1/data-sources', {preHandler: signedIn}, async () => DataSourceList.parse({items: await store.dataSources()}));
 
@@ -199,6 +201,32 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
       const id = parse(RoleId, req.params.id, reply); if (!id) return reply;
       const change = parse(RoleChange, req.body, reply); if (!change) return reply;
       try { return RoleRecord.parse(await admin.changeRole(id, change, req.principal!, meta(req))); } catch (e) { return adminError(reply, e); }
+    });
+  }
+
+  /* ---------- Automation runs and two-person approval (ADR-0004). Writes are same-origin only. */
+  if (runs) {
+    const runError = (reply: FastifyReply, e: unknown) => {
+      if (!(e instanceof RunError)) throw e;
+      return fail(reply, e.code, e.message);
+    };
+    const RunsQuery = z.object({state: z.enum(RUN_STATES).optional()}).strict();
+
+    app.get('/api/v1/runs', {preHandler: can('incidents.view')}, async (req, reply) => {
+      const q = parse(RunsQuery, req.query, reply); if (!q) return reply;
+      return RunList.parse({items: await runs.list(req.principal!.userId, q)});
+    });
+
+    app.post<{Params: {id: string}}>('/api/v1/incidents/:id/runs', {preHandler: [sameOrigin, can('incidents.update')]}, async (req, reply) => {
+      const id = parse(IncidentId, req.params.id, reply); if (!id) return reply;
+      const body = parse(RunRequest, req.body, reply); if (!body) return reply;
+      try { return reply.code(201).send(AutomationRun.parse(await runs.request(id, body.action, req.principal!, meta(req)))); } catch (e) { return runError(reply, e); }
+    });
+
+    app.post<{Params: {id: string}}>('/api/v1/runs/:id/decision', {preHandler: [sameOrigin, can('automation.approve')]}, async (req, reply) => {
+      const id = parse(RunId, req.params.id, reply); if (!id) return reply;
+      const body = parse(RunDecision, req.body, reply); if (!body) return reply;
+      try { return AutomationRun.parse(await runs.decide(id, body.approve, req.principal!, meta(req))); } catch (e) { return runError(reply, e); }
     });
   }
 

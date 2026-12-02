@@ -86,6 +86,7 @@ function startLiveUpdates(){
   const es = new EventSource('/api/v1/events');
   es.onmessage = ev => {
     let e; try { e = JSON.parse(ev.data); } catch(err){ return; }
+    if (e && e.type === 'run.changed' && typeof e.id === 'string' && /^RUN-\d{1,8}$/.test(e.id)) { reloadServerRuns(); return; }
     if (!e || e.type !== 'incident.changed' || typeof e.id !== 'string' || !/^INC-\d{1,8}$/.test(e.id)) return;
     const i = incidents.find(x => x.id === e.id);
     if (i && (i.version || 0) >= e.version) return; // our own change, already applied

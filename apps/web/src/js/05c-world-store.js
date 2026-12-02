@@ -80,6 +80,7 @@ function cleanRun(r){
   const interrupted = r.state === 'running';
   return {id:r.id, inc:r.inc, act:cleanText(r.act, 60), kind:cleanText(r.kind, 20), text:cleanText(r.text, 160), state:interrupted ? 'failed' : r.state, requestedBy:personName(r.requestedBy), requestedAt:r.requestedAt,
     approvedBy:r.approvedBy ? personName(r.approvedBy) : undefined, finishedAt:interrupted ? r.requestedAt : tOk(r.finishedAt) || undefined,
+    mine:r.mine === true,
     log:objList(r.log, 50, l => tOk(l.t) ? {t:l.t, text:cleanText(l.text, 300)} : null).concat(interrupted ? [{t:now(), text:'Simulated result: failed. The page was closed while this run was in progress.'}] : [])};
 }
 // Returns a clean world, or null if the snapshot cannot be trusted

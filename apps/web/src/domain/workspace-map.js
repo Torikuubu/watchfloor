@@ -12,6 +12,12 @@ const ms = v => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return 
  * @param {(name: string|null) => string|null} o.analystId   display name -> analyst ID
  * @param {(type: string) => number} o.typeIndex             incident type name -> template index
  */
+// One run from the API (AutomationRun) in the app's shape. `mine`: the signed-in person asked for it.
+export function runFromServer(r){
+  return {id:r.id, inc:r.incident, act:r.action, kind:r.kind, text:r.text, state:r.state, requestedBy:r.requestedBy, requestedAt:ms(r.requestedAt),
+    approvedBy:r.approvedBy || undefined, finishedAt:ms(r.finishedAt) || undefined, log:(r.log || []).map(l => ({t:ms(l.t), text:l.text})), mine:r.requestedByMe === true};
+}
+
 export function worldFromWorkspace(ws, {schemaVersion, analystId, typeIndex}){
   const incidents = (ws.incidents || []).map(i => ({
     id:i.id, version:i.version, tpl:typeIndex(i.incidentType), title:i.title, severity:i.severity, status:i.status, priority:i.priority,
@@ -32,5 +38,5 @@ export function worldFromWorkspace(ws, {schemaVersion, analystId, typeIndex}){
   }));
   const alerts = (ws.alerts || []).map(a => ({id:a.id, t:ms(a.t), level:a.level, rule:a.rule, desc:a.description, tactic:a.tactic, agent:a.agent, ip:a.ip,
     promoted:a.incident || false}));
-  return {v:schemaVersion, savedAt:ms(ws.generatedAt), incSeq:1, alertSeq:1, runSeq:1000, incidents, alerts, runs:[], agents:[], seats:[]};
+  return {v:schemaVersion, savedAt:ms(ws.generatedAt), incSeq:1, alertSeq:1, runSeq:1000, incidents, alerts, runs:(ws.runs || []).map(runFromServer), agents:[], seats:[]};
 }

@@ -28,6 +28,13 @@ function workspace(){
       closure:{reason:'tp_contained', lessons:'Patch it', by:'Ama Owusu', t:iso(now - 30e3)}}],
     alerts:[{id:990001, t:iso(now - 3600e3), level:5, rule:5710, description:'sshd: failed', agent:'srv-web-01', ip:'203.0.113.9', tactic:'Credential Access', incident:'INC-90001', source:'sample'},
       {id:990002, t:iso(now - 10e3), level:3, rule:5501, description:'PAM: session opened', agent:'vpn-gw-01', ip:'10.20.1.5', tactic:'', incident:null, source:'sample'}],
+    // one run the signed-in person asked for, one someone else did (the same display name on purpose)
+    runs:[
+      {id:'RUN-2001', incident:'INC-90001', action:'INC-90001-a0', kind:'isolate', text:'Isolate wks-1', state:'pending', requestedBy:'Ada Admin', requestedAt:iso(now - 60e3),
+        requestedByMe:true, approvedBy:null, decidedAt:null, finishedAt:null, log:[{t:iso(now - 60e3), text:'Requested by Ada Admin'}]},
+      {id:'RUN-2002', incident:'INC-90001', action:'INC-90001-a0', kind:'disable', text:'Disable svc-x', state:'pending', requestedBy:'Ada Admin', requestedAt:iso(now - 120e3),
+        requestedByMe:false, approvedBy:null, decidedAt:null, finishedAt:null, log:[]},
+    ],
     sources:[{name:'Sample data', kind:'sample', connected:true, description:'Generated demo data'}],
   };
 }
@@ -60,7 +67,7 @@ test('in API mode the app shows the API\'s incidents and alerts and saves nothin
 
 /* ---------- API mode: store actions become commands (ADR-0003), against a fake server */
 function withServer(respond){
-  const wf = load({boot:{mode:'api', me:{username:'admin.dev', name:'Ada Admin', role:{id:'admin', name:'Administrator'}, permissions:['incidents.view', 'incidents.update', 'incidents.assign', 'incidents.close']},
+  const wf = load({boot:{mode:'api', me:{username:'admin.dev', name:'Ada Admin', role:{id:'admin', name:'Administrator'}, permissions:['incidents.view', 'incidents.update', 'incidents.assign', 'incidents.close', 'automation.approve']},
     workspace:workspace()}});
   const sent = [], toasts = [];
   wf('globalThis').fetch = async (url, init) => { sent.push({url, method:init && init.method, body:init && init.body ? JSON.parse(init.body) : null}); return respond(url, init, sent.length); };
@@ -249,4 +256,34 @@ test('in API mode, Users & roles loads the server\'s accounts and sends changes 
   await wf('accessChange')('/api/v1/users/u1', {type:'setRole', role:'l2'}, 'done');
   const post = sent.find(s => s.method === 'POST');
   assert.deepEqual(plain(post), {url:'/api/v1/users/u1', method:'POST', body:{type:'setRole', role:'l2'}});
+});
+
+/* ---------- Automation runs and approvals through the API (ADR-0004) */
+test('runs come from the server, and "who asked" is decided by account, not by name', () => {
+  const {wf} = withServer(() => reply(200, {}));
+  const ids = q => plain(q.map(r => r.id));
+  // both runs carry the display name "Ada Admin"; only the account flag tells them apart
+  assert.deepEqual(ids(wf('myRequests')()), ['RUN-2001']);
+  assert.deepEqual(ids(wf('approvalsForMe')()), ['RUN-2002']);
+});
+
+test('requesting and deciding a run are sent to the server', async () => {
+  const run = {id:'RUN-2003', incident:'INC-90001', action:'INC-90001-a0', kind:'isolate', text:'Isolate wks-1', state:'pending', requestedBy:'Ada Admin',
+    requestedAt:iso(now), requestedByMe:true, approvedBy:null, decidedAt:null, finishedAt:null, log:[]};
+  const {wf, sent} = withServer(url => reply(url.endsWith('/runs') ? 201 : 200, url.includes('/runs') ? run : serverCopy({})));
+  const i = wf('incidents').find(x => x.id === 'INC-90001');
+  i.actions = [{id:'INC-90001-a9', kind:'Containment', text:'Isolate wks-9 from the network', state:'planned', by:null}];
+  await wf('requestRun')(i, i.actions[0]);
+  assert.deepEqual(plain(sent[0]), {url:'/api/v1/incidents/INC-90001/runs', method:'POST', body:{action:'INC-90001-a9'}});
+  assert.equal(wf('RUNS').find(r => r.id === 'RUN-2003').mine, true, 'the new run is listed as mine');
+  sent.length = 0;
+  await wf('approveRun')(wf('RUNS').find(r => r.id === 'RUN-2002'), true);
+  assert.deepEqual(plain(sent[0]), {url:'/api/v1/runs/RUN-2002/decision', method:'POST', body:{approve:true}});
+});
+
+test('your own request is refused here too, before anything is sent', async () => {
+  const {wf, sent, toasts} = withServer(() => reply(200, {}));
+  await wf('approveRun')(wf('RUNS').find(r => r.id === 'RUN-2001'), true);
+  assert.equal(sent.length, 0);
+  assert.match(toasts[0], /someone else has to approve/);
 });

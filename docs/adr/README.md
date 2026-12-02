@@ -13,3 +13,4 @@ change a decision, write a new record that supersedes it.
 | [0001](0001-full-stack-technology.md) | Full-stack technology: TypeScript, Fastify, PostgreSQL, Prisma, esbuild | Accepted |
 | [0002](0002-sign-in-sessions-and-roles.md) | Sign-in (OIDC, Keycloak locally), server sessions, roles in the database, audit | Accepted |
 | [0003](0003-incident-commands-locking-live-updates.md) | Incident commands, optimistic locking and live updates (server-sent events) | Accepted |
+| [0004](0004-automation-runs-and-approvals-on-the-server.md) | Automation runs and two-person approval on the server | Accepted |

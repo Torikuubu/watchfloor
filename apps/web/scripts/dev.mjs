@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from './build.mjs';
+import {PROXIED, forwards} from './proxy-rules.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API_MODE = process.argv.includes('--api');
@@ -27,13 +28,10 @@ let timer = null;
 fs.watch(path.join(ROOT, 'src'), {recursive:true}, () => { clearTimeout(timer); timer = setTimeout(rebuild, 120); });
 
 // Same origin for the page, the API and sign-in, so the browser needs no CORS and the session
-// cookie belongs to this origin. Reads pass; writes only to sign-out and the incident endpoints.
+// cookie belongs to this origin. Reads pass; the writes allowed are listed in proxy-rules.mjs.
 const FORWARD = ['accept', 'cookie', 'origin', 'user-agent', 'content-type', 'content-length'];
-// The only writes: sign-out, creating an incident, commands on one incident, and changing one account or role
-const WRITES = /^\/(auth\/logout|api\/v1\/incidents(\/INC-\d{1,8}\/commands)?|api\/v1\/(users|roles)\/[\w-]{1,40})$/;
 function proxyApi(req, res){
-  const allowed = ['GET', 'HEAD'].includes(req.method) || (req.method === 'POST' && WRITES.test(req.url || ''));
-  if (!allowed){ res.writeHead(405, {'Content-Type':'application/json'}); res.end('{"error":{"code":"bad_request","message":"The dev proxy forwards reads, sign-out and incident changes only."}}'); return; }
+  if (!forwards(req.method, req.url)){ res.writeHead(405, {'Content-Type':'application/json'}); res.end('{"error":{"code":"bad_request","message":"The dev proxy does not forward this request (see scripts/proxy-rules.mjs)."}}'); return; }
   const headers = Object.fromEntries(FORWARD.filter(h => req.headers[h] !== undefined).map(h => [h, req.headers[h]]));
   const up = http.request({host:'127.0.0.1', port:API_PORT, path:req.url, method:req.method, headers}, r => {
     res.writeHead(r.statusCode || 502, r.headers); r.pipe(res);
@@ -43,7 +41,7 @@ function proxyApi(req, res){
 }
 
 http.createServer((req, res) => {
-  if (API_MODE && /^\/(api|auth)\//.test(req.url || '')) return proxyApi(req, res);
+  if (API_MODE && PROXIED.test(req.url || '')) return proxyApi(req, res);
   const url = decodeURIComponent((req.url || '/').split('?')[0]);
   const file = path.normalize(path.join(DIST, url === '/' ? 'index.html' : url));
   if (!file.startsWith(DIST)){ res.writeHead(403); res.end('Forbidden'); return; }
