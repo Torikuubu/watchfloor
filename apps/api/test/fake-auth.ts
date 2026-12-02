@@ -1,14 +1,18 @@
 /* A stand-in for the real sign-in, for route tests. The session cookie value names
    a role ("admin", "viewer", ...), "norole" is signed in without a role, and anything
-   else is no session. The provider round trip is tested against Keycloak in
-   auth.integration.test.ts. */
+   else is no session. "<role>@<analyst>" is that role on an account linked to that
+   analyst on the roster (ADR-0012), e.g. "l1@a1". The provider round trip is tested
+   against Keycloak in auth.integration.test.ts. */
 import {DEFAULT_ROLES, type Permission} from '@watchfloor/contracts';
 import type {Auth, Principal} from '../src/auth.ts';
 
-export function principalFor(roleId: string): Principal | null {
-  if (roleId === 'norole') return {userId: 'u-norole', username: 'newcomer', name: 'New Comer', role: null, permissions: new Set()};
+export function principalFor(cookie: string): Principal | null {
+  const [roleId = '', analystId] = cookie.split('@');
+  const analyst = analystId ? {id: analystId, name: `Analyst ${analystId}`} : null;
+  const suffix = analystId ? `-${analystId}` : '';
+  if (roleId === 'norole') return {userId: `u-norole${suffix}`, username: 'newcomer', name: 'New Comer', role: null, permissions: new Set(), analyst};
   const r = DEFAULT_ROLES.find(x => x.id === roleId);
-  return r ? {userId: `u-${r.id}`, username: r.id, name: r.name, role: {id: r.id, name: r.name}, permissions: new Set<Permission>(r.permissions)} : null;
+  return r ? {userId: `u-${r.id}${suffix}`, username: r.id, name: r.name, role: {id: r.id, name: r.name}, permissions: new Set<Permission>(r.permissions), analyst} : null;
 }
 
 export function fakeAuth(over: Partial<Auth> = {}): Auth & {signedOut: string[]} {

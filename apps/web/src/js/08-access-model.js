@@ -95,6 +95,13 @@ if (API_MODE && BOOT.me){
   Object.assign(u, {name:BOOT.me.name, username:BOOT.me.username, title:'Signed in through the identity provider', active:true,
     role:BOOT.me.role && ROLES.some(r => r.id === BOOT.me.role.id) ? BOOT.me.role.id : 'viewer'});
 }
+// API mode: "You" are the analyst an administrator linked to your account (ADR-0012), or nobody on the roster
+function linkSignedInAnalyst(){
+  if (!(API_MODE && BOOT.me)) return;
+  const u = USERS.find(x => x.id === REAL_USER), id = BOOT.me.analyst && BOOT.me.analyst.id;
+  u.analyst = id && analystById[id] ? id : undefined;
+}
+linkSignedInAnalyst();
 const saveAccess = () => { if (!API_MODE) store.set('access', {roles:ROLES, users:USERS, audit:audit.slice(0, 200), knownPerms:ALL_PERMS}); };
 let meId = REAL_USER;
 const me = () => USERS.find(u => u.id === meId) || USERS[0];
@@ -114,8 +121,8 @@ function makeUsername(name){
 }
 const uname = u => u.username || makeUsername(u.name);
 const activeAdmins = () => USERS.filter(u => u.active && u.role === 'admin').length;
-// In API mode accounts are not linked to analysts yet, so only floor.manage changes presence (ADR-0010)
-const canPresence = a => can('floor.manage') || (!SERVER_SETTINGS && me().analyst === a.id);
+// floor.manage, or your own presence (in API mode: the analyst linked to your account, ADR-0012; the server checks again)
+const canPresence = a => !!a && (can('floor.manage') || (!!me().analyst && me().analyst === a.id));
 const presenceAttr = a => canPresence(a) ? '' : 'disabled title="Your role cannot change presence"';
 function logAudit(text, who, kind){ audit.unshift({t:now(), who:who || meName(), text, kind:kind || 'access'}); if (audit.length > 200) audit.length = 200; saveAccess(); }
 

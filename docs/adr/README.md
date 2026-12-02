@@ -21,3 +21,4 @@ change a decision, write a new record that supersedes it.
 | [0009](0009-rate-limits.md) | Rate limits | Accepted |
 | [0010](0010-roster-agents-and-history-on-the-server.md) | The roster, the agents and the incident history on the server | Accepted |
 | [0011](0011-evidence-files-in-blob-storage.md) | Evidence files in Azure Blob Storage | Accepted |
+| [0012](0012-accounts-linked-to-analysts.md) | Accounts linked to analysts | Accepted |

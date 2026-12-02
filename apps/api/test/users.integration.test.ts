@@ -9,7 +9,7 @@ import {PrismaClient} from '@prisma/client';
 import type {FastifyInstance} from 'fastify';
 import {buildApp, SESSION_COOKIE} from '../src/app.ts';
 import {auditLog, verifyAuditChain} from '../src/audit.ts';
-import {ensureRoles} from '../src/auth.ts';
+import {databaseAuth, ensureRoles, sha256} from '../src/auth.ts';
 import {PrismaStore} from '../src/db.ts';
 import {admin} from '../src/users.ts';
 import {fakeAuth} from './fake-auth.ts';
@@ -100,6 +100,55 @@ describe('switching accounts off and on', () => {
     const before = await db.auditEvent.count();
     await post('/api/v1/users/x-analyst', {type: 'setActive', active: true});
     expect(await db.auditEvent.count()).toBe(before);
+  });
+});
+
+describe('linking accounts to analysts (ADR-0012)', () => {
+  const link = (user: string, analyst: string | null) => post(`/api/v1/users/${user}`, {type: 'setAnalyst', analyst});
+  it('links an account to an analyst on the roster, shows it, and audits from and to', async () => {
+    await db.analyst.createMany({data: [{id: 'a1', name: 'Ama Owusu', tier: 'L2'}, {id: 'a2', name: 'Kofi Mensah', tier: 'L1'}, {id: 'gone', name: 'Former Analyst', tier: 'L1', active: false}]});
+    const r = await link('x-analyst', 'a1');
+    expect(r.statusCode).toBe(200);
+    expect(r.json().analyst).toEqual({id: 'a1', name: 'Ama Owusu'});
+    expect((await get('/api/v1/users')).json().items.find((u: {id: string}) => u.id === 'x-analyst').analyst).toEqual({id: 'a1', name: 'Ama Owusu'});
+    expect(await db.auditEvent.findFirst({where: {action: 'user.analyst', target: 'x-analyst'}})).toMatchObject({details: {from: null, to: 'a1'}});
+  });
+  it('one account per analyst: a second link is refused with who has it', async () => {
+    const r = await link('x-newcomer', 'a1');
+    expect(r.statusCode).toBe(400);
+    expect(r.json().error.message).toMatch(/already linked to the account of Alex Analyst/);
+    expect((await db.user.findUniqueOrThrow({where: {id: 'x-newcomer'}})).analystId).toBeNull();
+  });
+  it('refuses analysts not on the roster, and bad IDs', async () => {
+    expect((await link('x-newcomer', 'gone')).json().error.message).toMatch(/not on the roster/);
+    expect((await link('x-newcomer', 'nobody')).statusCode).toBe(400);
+    expect((await link('x-newcomer', 'a b!')).statusCode).toBe(400);
+    expect((await link('no-such-user', 'a2')).statusCode).toBe(404);
+  });
+  it('an administrator may link their own account; linking again changes nothing', async () => {
+    expect((await link('u-admin', 'a2')).json().analyst).toEqual({id: 'a2', name: 'Kofi Mensah'});
+    const before = await db.auditEvent.count();
+    await link('u-admin', 'a2');
+    expect(await db.auditEvent.count()).toBe(before);
+  });
+  it('needs admin.users and the app\'s origin', async () => {
+    expect((await post('/api/v1/users/x-newcomer', {type: 'setAnalyst', analyst: 'a2'}, 'manager')).statusCode).toBe(403);
+    expect((await post('/api/v1/users/x-newcomer', {type: 'setAnalyst', analyst: 'a2'}, 'admin', 'https://evil.test')).statusCode).toBe(403);
+  });
+  it('the signed-in person carries the link; a link to someone who left the roster counts as none', async () => {
+    const auth = databaseAuth(db, {authorizationUrl: () => '', exchange: async () => { throw new Error('unused'); }, endSessionUrl: () => null}, auditLog(db),
+      {SESSION_IDLE_MINUTES: 30, SESSION_MAX_HOURS: 12, BOOTSTRAP_ADMIN_USERNAME: undefined});
+    await db.session.create({data: {idHash: sha256('sid-analyst'), userId: 'x-analyst', expiresAt: new Date(Date.now() + 3600e3)}});
+    expect((await auth.principal('sid-analyst'))!.analyst).toEqual({id: 'a1', name: 'Ama Owusu'});
+    await db.analyst.update({where: {id: 'a1'}, data: {active: false}});
+    try { expect((await auth.principal('sid-analyst'))!.analyst).toBeNull(); }
+    finally { await db.analyst.update({where: {id: 'a1'}, data: {active: true}}); }
+  });
+  it('unlinks, audited', async () => {
+    expect((await link('x-analyst', null)).json().analyst).toBeNull();
+    expect(await db.auditEvent.findFirst({where: {action: 'user.analyst', target: 'x-analyst'}, orderBy: {seq: 'desc'}})).toMatchObject({details: {from: 'a1', to: null}});
+    // now someone else may have a1
+    expect((await link('x-newcomer', 'a1')).statusCode).toBe(200);
   });
 });
 

@@ -54,6 +54,8 @@ export const Me = z.object({
   name: z.string(),
   role: z.object({id: z.string(), name: z.string()}).nullable(), // null: signed in, but no role assigned yet
   permissions: z.array(Permission),
+  // The analyst on the roster this account belongs to (ADR-0012); null until an administrator links one
+  analyst: z.object({id: z.string(), name: z.string()}).nullable(),
 });
 export type Me = z.infer<typeof Me>;
 
@@ -68,6 +70,7 @@ export const UserRecord = z.object({
   id: z.string(), username: z.string(), name: z.string(), email: z.string().nullable(),
   role: z.object({id: z.string(), name: z.string()}).nullable(), active: z.boolean(),
   createdAt: Timestamp, lastSeenAt: Timestamp.nullable(),
+  analyst: z.object({id: z.string(), name: z.string()}).nullable(), // ADR-0012
 });
 export type UserRecord = z.infer<typeof UserRecord>;
 export const UserList = z.object({items: z.array(UserRecord)});
@@ -75,6 +78,8 @@ export const UserList = z.object({items: z.array(UserRecord)});
 export const UserChange = z.discriminatedUnion('type', [
   z.object({type: z.literal('setRole'), role: z.string().regex(/^[\w-]{1,40}$/).nullable()}).strict(),
   z.object({type: z.literal('setActive'), active: z.boolean()}).strict(),
+  // Link the account to an analyst on the roster (one account per analyst), or unlink it (ADR-0012)
+  z.object({type: z.literal('setAnalyst'), analyst: z.string().regex(/^[\w-]{1,40}$/).nullable()}).strict(),
 ]);
 export type UserChange = z.infer<typeof UserChange>;
 // POST /api/v1/roles/:id  (the administrator role cannot be changed)
@@ -445,7 +450,8 @@ export const Person = z.object({
   shift: z.enum(['A', 'B', 'C']), onFloor: z.boolean(), desk: DeskId.nullable(), presence: z.enum(['online', 'away']),
 });
 export type Person = z.infer<typeof Person>;
-// POST /api/v1/people/:id (floor.manage): move someone to a desk (whoever sits there moves to theirs), or mark them away
+// POST /api/v1/people/:id: move someone to a desk (whoever sits there moves to theirs; floor.manage), or mark them
+// away (floor.manage, or the analyst linked to the signed-in account, for themselves: ADR-0012)
 export const PersonChange = z.object({desk: DeskId.optional(), presence: z.enum(['online', 'away']).optional()}).strict()
   .refine(c => c.desk !== undefined || c.presence !== undefined, 'give a desk or a presence');
 export type PersonChange = z.infer<typeof PersonChange>;

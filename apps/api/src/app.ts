@@ -194,7 +194,7 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
 
   app.get('/api/v1/me', {preHandler: signedIn}, async req => {
     const p = req.principal!;
-    return Me.parse({id: p.userId, username: p.username, name: p.name, role: p.role, permissions: [...p.permissions].sort()});
+    return Me.parse({id: p.userId, username: p.username, name: p.name, role: p.role, permissions: [...p.permissions].sort(), analyst: p.analyst});
   });
 
   // Everything the web app needs to start, in one bounded response
@@ -323,11 +323,20 @@ export function buildApp({store, auth, version, appOrigin, commands, events, adm
     });
   }
 
-  /* ---------- Seating and presence (ADR-0010). floor.manage only; same origin. */
+  /* ---------- Seating and presence (ADR-0010). floor.manage, or (ADR-0012) an analyst setting their own
+     presence through the account linked to them; same origin. */
+  // floor.manage, or the analyst linked to the signed-in account acting on themselves
+  const floorOrSelf = async (req: FastifyRequest<{Params: {id: string}}>, reply: FastifyReply) => {
+    const p = req.principal;
+    if (!p) return fail(reply, 'unauthorized', 'Sign in first.');
+    if (!p.permissions.has('floor.manage') && p.analyst?.id !== req.params.id) return fail(reply, 'forbidden', 'You can only change your own presence.');
+  };
   if (people) app.get('/api/v1/people', {preHandler: can('incidents.view')}, async () => ({items: z.array(Person).parse(await people.list())}));
-  if (people) app.post<{Params: {id: string}}>('/api/v1/people/:id', {preHandler: [sameOrigin, can('floor.manage')]}, async (req, reply) => {
+  if (people) app.post<{Params: {id: string}}>('/api/v1/people/:id', {preHandler: [sameOrigin, floorOrSelf]}, async (req, reply) => {
     if (!/^[\w-]{1,40}$/.test(req.params.id)) return fail(reply, 'bad_request', 'Not a valid person ID.');
     const body = parse(PersonChange, req.body, reply); if (!body) return reply;
+    // Seating is the shift lead's: only presence is one's own
+    if (body.desk !== undefined && !req.principal!.permissions.has('floor.manage')) return fail(reply, 'forbidden', 'Only a shift lead can change desks.');
     try { return {items: z.array(Person).parse(await people.change(req.params.id, body, req.principal!, meta(req)))}; }
     catch (e) { if (e instanceof PeopleError) return fail(reply, e.code, e.message); throw e; }
   });

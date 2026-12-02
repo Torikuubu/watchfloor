@@ -15,6 +15,8 @@ export interface Principal {
   name: string;
   role: {id: string; name: string} | null;
   permissions: ReadonlySet<Permission>;
+  // The analyst on the roster this account belongs to (ADR-0012)
+  analyst: {id: string; name: string} | null;
 }
 export interface RequestMeta { ip: string; userAgent: string }
 export type SignInResult =
@@ -89,10 +91,12 @@ export function databaseAuth(db: PrismaClient, provider: Provider, audit: AuditL
   const known = new Set<string>(PERMISSIONS);
 
   async function principalFor(userId: string): Promise<Principal | null> {
-    const u = await db.user.findUnique({where: {id: userId}, include: {role: true}});
+    const u = await db.user.findUnique({where: {id: userId}, include: {role: true, analyst: true}});
     if (!u || !u.active) return null;
     return {userId: u.id, username: u.username, name: u.name, role: u.role ? {id: u.role.id, name: u.role.name} : null,
-      permissions: new Set((u.role?.permissions ?? []).filter((p): p is Permission => known.has(p)))};
+      permissions: new Set((u.role?.permissions ?? []).filter((p): p is Permission => known.has(p))),
+      // A link to an analyst who has left the roster counts as none
+      analyst: u.analyst?.active ? {id: u.analyst.id, name: u.analyst.name} : null};
   }
 
   // Find or create the account for this identity; bootstrap the first administrator once

@@ -500,6 +500,35 @@ test('a refused move changes nothing and says why', async () => {
   assert.match(toasts[0], /floor\.manage/);
 });
 
+/* ---------- Accounts linked to analysts (ADR-0012) */
+const asAnalyst = analyst => load({boot:{mode:'api', workspace:workspace(),
+  me:{username:'ama', name:'Ama Owusu', role:{id:'l1', name:'Triage analyst (L1)'}, permissions:['incidents.view', 'floor.view'], analyst}}});
+
+test("a linked account is that analyst: own presence only, nobody else's", () => {
+  const wf = asAnalyst({id:'a1', name:'Ama Owusu'});
+  assert.equal(wf('me')().analyst, 'a1');
+  assert.equal(wf('canPresence')(wf('analystById').a1), true);
+  assert.equal(wf('canPresence')(wf('analystById').a2), false);
+});
+
+test('an account with no link (or a link to someone not on this roster) is nobody on the floor', () => {
+  for (const analyst of [null, undefined, {id:'gone', name:'Former analyst'}]) {
+    const wf = asAnalyst(analyst);
+    assert.equal(wf('me')().analyst, undefined);
+    assert.equal(wf('canPresence')(wf('analystById').a1), false);
+  }
+});
+
+test('"My status" in API mode asks the server, and shows what it answers', async () => {
+  const {wf, sent} = withServer(() => reply(200, {items:workspace().people.map(p => p.id === 'a1' ? {...p, presence:'away'} : p)}));
+  wf('renderPrefs = () => {}; rebuildFloor3D = () => {}');
+  wf('BOOT').me.analyst = {id:'a1', name:'Ama Owusu'}; wf('linkSignedInAnalyst')();
+  assert.equal(wf('me')().analyst, 'a1');
+  assert.equal(await wf('changePerson')('a1', {presence:'away'}), true);
+  assert.deepEqual(plain(sent), [{url:'/api/v1/people/a1', method:'POST', body:{presence:'away'}}]);
+  assert.equal(wf('analystById').a1.presence, 'away');
+});
+
 test("someone else's seating change is fetched when the server announces it", async () => {
   const after = workspace().people.map(p => p.id === 'a2' ? {...p, presence:'online'} : p);
   const {wf, sent} = withServer(() => reply(200, {items:after}));

@@ -45,7 +45,11 @@ describe('who am I', () => {
     const r = await build().inject({url: '/api/v1/me', ...as('viewer')});
     const viewer = DEFAULT_ROLES.find(x => x.id === 'viewer')!;
     expect(r.json()).toEqual({id: 'u-viewer', username: 'viewer', name: viewer.name, role: {id: 'viewer', name: viewer.name},
-      permissions: [...viewer.permissions].sort() as Permission[]});
+      permissions: [...viewer.permissions].sort() as Permission[], analyst: null});
+  });
+  it('includes the analyst the account is linked to (ADR-0012)', async () => {
+    const r = await build().inject({url: '/api/v1/me', ...as('l1@a1')});
+    expect(r.json()).toMatchObject({id: 'u-l1-a1', role: {id: 'l1'}, analyst: {id: 'a1', name: 'Analyst a1'}});
   });
   it('a newcomer is signed in but has no role and no permissions', async () => {
     const r = await build().inject({url: '/api/v1/me', ...as('norole')});

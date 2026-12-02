@@ -13,11 +13,11 @@ function renderProfilePop(){
   p.innerHTML = `
     <div class="pp-head"><span class="avatar lg">${avatarText(u)}</span>
       <div style="min-width:0"><b style="font-size:15px">${esc(dispName(u))}</b><div class="muted" style="font-size:12.5px">${esc(u.title)} · @${esc(uname(u))}</div><div style="margin-top:6px"><span class="role-chip">${ICON.lock.replace('class="i"', 'class="i" style="width:12px;height:12px"')}${esc(r.name)}</span></div></div></div>
-    ${a ? `<div class="pp-sec"><div class="sec-h" style="margin:0">My status</div><div class="seg"><button data-p="online" aria-pressed="${a.presence === 'online'}">At desk ${a.desk}</button><button data-p="away" aria-pressed="${a.presence === 'away'}">Away</button></div></div>` : ''}
+    ${a ? `<div class="pp-sec"><div class="sec-h" style="margin:0">My status</div><div class="seg"><button data-p="online" aria-pressed="${a.presence === 'online'}">${a.desk ? 'At desk ' + a.desk : 'Available'}</button><button data-p="away" aria-pressed="${a.presence === 'away'}">Away</button></div></div>` : ''}
     <div class="pp-sec"><div class="sec-h" style="margin:0">Appearance</div><div class="seg">${[['system','monitor','System'],['light','sun','Light'],['dark','moon','Dark']].map(([k,ic,l]) => `<button data-t="${k}" aria-pressed="${prefs.theme === k}">${ICON[ic]}${l}</button>`).join('')}</div></div>
     <div class="pp-sec">
       ${a && can('incidents.view') ? `<button class="pp-link" data-pp="mine">${ICON.shield}My incidents<span class="muted" style="margin-left:auto">${openFor(a.id).length} open</span></button>` : ''}
-      ${a && can('floor.view') ? `<button class="pp-link" data-pp="desk">${ICON.pin}Find my desk<span class="muted mono" style="margin-left:auto">${a.desk}</span></button>` : ''}
+      ${a && a.desk && can('floor.view') ? `<button class="pp-link" data-pp="desk">${ICON.pin}Find my desk<span class="muted mono" style="margin-left:auto">${a.desk}</span></button>` : ''}
       <button class="pp-link" data-pp="prefs">${ICON.sliders}Preferences</button>
       ${can('admin.users') ? `<button class="pp-link" data-pp="access">${ICON.usersCog}Users &amp; roles</button>` : ''}
     </div>
@@ -37,7 +37,10 @@ $('#profilePop').addEventListener('click', e => {
   const t = e.target.closest('[data-t]');
   if (t){ prefs.theme = t.dataset.t; savePrefs(); applyTheme(); renderProfilePop(); if (current === 'preferences') renderPrefs(); return; }
   const pr = e.target.closest('[data-p]');
-  if (pr){ const a = analystById[me().analyst]; if (a && a.presence !== pr.dataset.p){ a.presence = pr.dataset.p; scheduleRefresh(); renderProfilePop(); toast(a.presence === 'away' ? 'You are marked away' : 'You are back at your desk', '', 'var(--accent)'); } return; }
+  if (pr){ const a = analystById[me().analyst];
+    // API mode: the server records it (ADR-0012) and answers with the roster
+    if (a && a.presence !== pr.dataset.p && SERVER_SETTINGS){ changePerson(a.id, {presence:pr.dataset.p}).then(() => renderProfilePop()); return; }
+    if (a && a.presence !== pr.dataset.p){ a.presence = pr.dataset.p; scheduleRefresh(); renderProfilePop(); toast(a.presence === 'away' ? 'You are marked away' : 'You are back at your desk', '', 'var(--accent)'); } return; }
   const l = e.target.closest('[data-pp]'); if (!l) return;
   const k = l.dataset.pp; closeProfile();
   if (k === 'mine') jump('incidents', {who:me().analyst});

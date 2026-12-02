@@ -4,7 +4,9 @@
    Rules, enforced in one transaction each:
      - nobody changes their own role or switches off their own account,
      - at least one active administrator always remains,
-     - switching an account off ends its sessions at once.
+     - switching an account off ends its sessions at once,
+     - an account is linked to at most one analyst on the roster, and an analyst to at most
+       one account (ADR-0012); administrators may link their own account.
    Every change is audited with its before and after values. */
 import type {Prisma, PrismaClient} from '@prisma/client';
 import {PERMISSIONS, type Permission, type RoleChange, type RoleRecord, type UserChange, type UserRecord} from '@watchfloor/contracts';
@@ -16,9 +18,11 @@ export class AdminError extends Error {
 }
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
-type UserRow = Prisma.UserGetPayload<{include: {role: true}}>;
+const withLinks = {role: true, analyst: true} as const;
+type UserRow = Prisma.UserGetPayload<{include: typeof withLinks}>;
 const userOut = (u: UserRow): UserRecord => ({id: u.id, username: u.username, name: u.name, email: u.email,
-  role: u.role ? {id: u.role.id, name: u.role.name} : null, active: u.active, createdAt: u.createdAt.toISOString(), lastSeenAt: iso(u.lastSeenAt)});
+  role: u.role ? {id: u.role.id, name: u.role.name} : null, active: u.active, createdAt: u.createdAt.toISOString(), lastSeenAt: iso(u.lastSeenAt),
+  analyst: u.analyst ? {id: u.analyst.id, name: u.analyst.name} : null});
 const known = new Set<string>(PERMISSIONS);
 
 export interface Admin {
@@ -41,7 +45,7 @@ export function admin(db: PrismaClient, audit: AuditLog): Admin {
 
   return {
     async users() {
-      const rows = await db.user.findMany({include: {role: true}, orderBy: [{active: 'desc'}, {name: 'asc'}]});
+      const rows = await db.user.findMany({include: withLinks, orderBy: [{active: 'desc'}, {name: 'asc'}]});
       return rows.map(userOut);
     },
 
@@ -53,7 +57,7 @@ export function admin(db: PrismaClient, audit: AuditLog): Admin {
     },
 
     async changeUser(id, change, actor, meta) {
-      if (id === actor.userId) {
+      if (id === actor.userId && change.type !== 'setAnalyst') {
         throw new AdminError('bad_request', change.type === 'setActive' ? 'You cannot switch off your own account. Ask another administrator.'
           : 'You cannot change your own role. Ask another administrator.');
       }
@@ -70,6 +74,16 @@ export function admin(db: PrismaClient, audit: AuditLog): Admin {
           await tx.user.update({where: {id}, data: {roleId: change.role}});
           return {action: change.role ? 'role.granted' : 'role.revoked', details: {from: u.roleId, to: change.role}};
         }
+        if (change.type === 'setAnalyst') {
+          if (u.analystId === change.analyst) return null;
+          if (change.analyst !== null) {
+            const a = await tx.analyst.findUnique({where: {id: change.analyst}, include: {account: {select: {id: true, name: true}}}});
+            if (!a || !a.active) throw new AdminError('bad_request', 'That analyst is not on the roster.');
+            if (a.account && a.account.id !== id) throw new AdminError('bad_request', `${a.name} is already linked to the account of ${a.account.name}. Unlink that one first.`);
+          }
+          await tx.user.update({where: {id}, data: {analystId: change.analyst}});
+          return {action: 'user.analyst', details: {from: u.analystId, to: change.analyst}};
+        }
         if (u.active === change.active) return null;
         if (!change.active && u.roleId === 'admin' && (await otherAdmins(tx, id)) === 0) throw new AdminError('bad_request', 'At least one active administrator must remain.');
         await tx.user.update({where: {id}, data: {active: change.active}});
@@ -78,7 +92,7 @@ export function admin(db: PrismaClient, audit: AuditLog): Admin {
         return {action: change.active ? 'user.enabled' : 'user.disabled', details: {}};
       });
       if (event) await audit({actorId: actor.userId, actorName: actor.name, action: event.action, target: id, ...meta, details: event.details});
-      return userOut(await db.user.findUniqueOrThrow({where: {id}, include: {role: true}}));
+      return userOut(await db.user.findUniqueOrThrow({where: {id}, include: withLinks}));
     },
 
     async changeRole(id, change, actor, meta) {

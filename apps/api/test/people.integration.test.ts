@@ -126,6 +126,25 @@ describe('seating and presence', () => {
     for (const bad of [{desk: 'the window'}, {desk: 'Z9'}, {}, {presence: 'asleep'}, {desk: 'A1', extra: 1}]) expect((await move('a1', bad)).statusCode).toBe(400);
     expect((await move('a1', {presence: 'away'}, 'l2')).statusCode).toBe(403);
   });
+  it('an analyst whose account is linked to them (ADR-0012) sets their own presence, and nothing else', async () => {
+    const a1 = await db.analyst.findUniqueOrThrow({where: {id: 'a1'}});
+    const to = a1.presence === 'away' ? 'online' : 'away';
+    const r = await move('a1', {presence: to}, 'l1@a1');
+    expect(r.statusCode).toBe(200);
+    expect((await db.analyst.findUniqueOrThrow({where: {id: 'a1'}})).presence).toBe(to);
+    const audit = await db.auditEvent.findFirstOrThrow({where: {action: 'person.presence', target: 'a1'}, orderBy: {seq: 'desc'}});
+    expect(audit.actorId).toBe('u-l1-a1');
+    // not someone else's presence, and not their own desk (seating is the shift lead's)
+    expect((await move('a2', {presence: 'away'}, 'l1@a1')).statusCode).toBe(403);
+    const before = await desk('a1');
+    const own = await move('a1', {desk: await freeDesk()}, 'l1@a1');
+    expect(own.statusCode).toBe(403);
+    expect(own.json().error.message).toMatch(/shift lead/);
+    expect(await desk('a1')).toBe(before);
+    // and still the same origin only
+    expect((await app.inject({method: 'POST', url: '/api/v1/people/a1', headers: {origin: 'https://evil.test'}, cookies: {[SESSION_COOKIE]: 'l1@a1'}, payload: {presence: 'online'}})).statusCode).toBe(403);
+    await move('a1', {presence: a1.presence}, 'l1@a1');
+  });
   it('the audit chain still verifies', async () => {
     expect(await verifyAuditChain(db)).toMatchObject({ok: true});
   });
