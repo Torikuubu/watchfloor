@@ -52,15 +52,19 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Build and push the image
+      - name: Build and push the images (the app, and the migrations)
         run: |
           az acr login --name "${{ vars.ACR_NAME }}"
           IMAGE="${{ vars.ACR_NAME }}.azurecr.io/watchfloor:$SHA"
+          MIGRATE_IMAGE="${{ vars.ACR_NAME }}.azurecr.io/watchfloor-migrate:$SHA"
           docker build -t "$IMAGE" .
+          docker build --target migrate -t "$MIGRATE_IMAGE" .
           docker push "$IMAGE"
+          docker push "$MIGRATE_IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          echo "MIGRATE_IMAGE=$MIGRATE_IMAGE" >> "$GITHUB_ENV"
       - name: Migrate and roll out
-        run: bash infra/azure/rollout.sh "${{ vars.AZURE_RESOURCE_GROUP }}" "${{ vars.CONTAINER_APP }}" "${{ vars.MIGRATE_JOB }}" "$IMAGE"
+        run: bash infra/azure/rollout.sh "${{ vars.AZURE_RESOURCE_GROUP }}" "${{ vars.CONTAINER_APP }}" "${{ vars.MIGRATE_JOB }}" "$IMAGE" "$MIGRATE_IMAGE"
 
   production:
     if: vars.AZURE_CLIENT_ID != '' && github.event_name == 'workflow_dispatch'
@@ -80,9 +84,12 @@ jobs:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-      - name: Copy the image tested in staging
+      - name: Copy the images tested in staging
         run: |
-          az acr import --name "${{ vars.ACR_NAME }}" --source "${{ vars.STAGING_ACR_NAME }}.azurecr.io/watchfloor:$SHA" --image "watchfloor:$SHA"
+          for repo in watchfloor watchfloor-migrate; do
+            az acr import --name "${{ vars.ACR_NAME }}" --source "${{ vars.STAGING_ACR_NAME }}.azurecr.io/$repo:$SHA" --image "$repo:$SHA"
+          done
           echo "IMAGE=${{ vars.ACR_NAME }}.azurecr.io/watchfloor:$SHA" >> "$GITHUB_ENV"
+          echo "MIGRATE_IMAGE=${{ vars.ACR_NAME }}.azurecr.io/watchfloor-migrate:$SHA" >> "$GITHUB_ENV"
       - name: Migrate and roll out
-        run: bash infra/azure/rollout.sh "${{ vars.AZURE_RESOURCE_GROUP }}" "${{ vars.CONTAINER_APP }}" "${{ vars.MIGRATE_JOB }}" "$IMAGE"
+        run: bash infra/azure/rollout.sh "${{ vars.AZURE_RESOURCE_GROUP }}" "${{ vars.CONTAINER_APP }}" "${{ vars.MIGRATE_JOB }}" "$IMAGE" "$MIGRATE_IMAGE"

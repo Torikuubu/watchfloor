@@ -76,8 +76,14 @@ failing Teams/Slack deliveries and floods refused by the rate limits, emailed to
 The job runner logs every failure as one JSON line so the alerts can count them.
 
 Still open: private networking for the
-database, more than one replica (live updates are in-process), a slimmer image (it carries the
-TypeScript runner and the Prisma CLI used for migrations), and the security review.
+database, more than one replica (live updates are in-process), and the security review.
+
+**Slimmer image** (added the same day): the server is bundled into one file at build time
+(esbuild), so the app image holds only that file, the Prisma client with its query engine and
+the page; npm and corepack are removed from it. It went from about 690 MB to about 410 MB, most
+of which is the Node.js base image. Migrations run from a second image (Dockerfile target
+`migrate`) with the Prisma CLI and the operator scripts; the pipeline builds, pushes and promotes
+both, and the migration job uses it.
 
 ## Consequences
 

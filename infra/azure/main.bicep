@@ -20,6 +20,8 @@ param location string = resourceGroup().location
 param prefix string = 'watchfloor'
 @description('The container image to run, e.g. <registry>.azurecr.io/watchfloor:<git sha>. The first deployment can use a public placeholder.')
 param image string
+@description('The migration image (Dockerfile target "migrate": the Prisma CLI and the migrations), e.g. <registry>.azurecr.io/watchfloor-migrate:<git sha>. The app image cannot migrate.')
+param migrateImage string
 @description('Entra ID tenant ID (directory ID).')
 param entraTenantId string
 @description('Application (client) ID of the Entra ID app registration for this environment.')
@@ -204,14 +206,13 @@ resource migrate 'Microsoft.App/jobs@2024-03-01' = if (deployApp) {
       replicaTimeout: 600
       replicaRetryLimit: 0
       manualTriggerConfig: {parallelism: 1, replicaCompletionCount: 1}
-      registries: startsWith(image, registry.properties.loginServer) ? [{server: registry.properties.loginServer, identity: identity.id}] : []
+      registries: startsWith(migrateImage, registry.properties.loginServer) ? [{server: registry.properties.loginServer, identity: identity.id}] : []
       secrets: [secretRefs[0]]
     }
     template: {
       containers: [{
         name: 'migrate'
-        image: image
-        command: ['./node_modules/.bin/prisma', 'migrate', 'deploy']
+        image: migrateImage
         resources: {cpu: json('0.25'), memory: '0.5Gi'}
         env: [{name: 'DATABASE_URL', secretRef: 'database-url'}]
       }]

@@ -5,7 +5,7 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {describe, expect, it} from 'vitest';
-import {buildApp} from '../src/app.ts';
+import {buildApp, logUrl} from '../src/app.ts';
 import {loadConfig} from '../src/config.ts';
 import type {DataStore} from '../src/data.ts';
 import {loadWebPage, pageCsp} from '../src/web.ts';
@@ -86,5 +86,13 @@ describe('hosted configuration', () => {
   });
   it('local stays on this computer', () => {
     expect(() => loadConfig({...base, DEPLOYMENT: 'local'})).toThrow(/API_HOST: must be 127\.0\.0\.1/);
+  });
+});
+
+describe('request logs', () => {
+  it("never contain the sign-in callback's one-time code or state", () => {
+    expect(logUrl('/auth/callback?code=SECRET-CODE&state=S1&session_state=x')).toBe('/auth/callback');
+    expect(logUrl('/auth/login?returnTo=%2F%23incidents')).toBe('/auth/login');
+    expect(logUrl('/api/v1/incidents?open=true')).toBe('/api/v1/incidents?open=true');
   });
 });

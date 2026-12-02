@@ -4,6 +4,7 @@ using './main.bicep'
 
 param environment = 'production'
 param image = 'mcr.microsoft.com/k8se/quickstart:latest' // replaced by the pipeline with <registry>/watchfloor:<git sha>
+param migrateImage = 'mcr.microsoft.com/k8se/quickstart:latest' // replaced by the pipeline with <registry>/watchfloor-migrate:<git sha>
 param entraTenantId = '00000000-0000-0000-0000-000000000000'
 param entraClientId = '00000000-0000-0000-0000-000000000000'
 param bootstrapAdminUpn = ''

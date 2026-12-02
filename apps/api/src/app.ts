@@ -57,16 +57,19 @@ export interface AppOptions {
   logLevel?: string;
 }
 
+// Request addresses as logged: no query string on sign-in paths (one-time codes, state, return addresses)
+export const logUrl = (url: string) => url.startsWith('/auth/') ? url.split('?')[0]! : url;
+
 declare module 'fastify' { interface FastifyRequest { principal: Principal | null } }
 
 export function buildApp({store, auth, version, appOrigin, commands, events, admin, runs, handovers, settings, chat, stats, retention, web, hosted = false, rateLimits = DEFAULT_LIMITS, logLevel = 'info'}: AppOptions): FastifyInstance {
   const app = Fastify({
-    logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]', 'req.query.code', 'req.query.state'], censor: '[redacted]'}},
+    logger: {level: logLevel, redact: {paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'], censor: '[redacted]'},
+      // The sign-in callback's address carries a one-time code and state: log only the path there
+      serializers: {req: req => ({method: req.method, url: logUrl(req.url), remoteAddress: req.ip})}},
     bodyLimit: 64 * 1024,
     // Hosted: the client address is the one the platform's ingress adds (one hop), not anything the client sends
     trustProxy: hosted ? (_address: string, hop: number) => hop < 1 : false,
-    // The callback URL carries a one-time code; keep it out of request logs
-    disableRequestLogging: false,
   });
   app.register(cookie);
   app.decorateRequest('principal', null);

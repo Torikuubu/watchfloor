@@ -48,9 +48,11 @@ Key Vault. Note the outputs: registry, Key Vault name and so on.
 az keyvault secret set --vault-name <keyVaultName> -n oidc-client-secret --value '<the client secret from step 1>'
 az keyvault secret set --vault-name <keyVaultName> -n chat-webhooks --value '[]'
 az acr build -r <registry name> -t watchfloor:first .
+az acr build -r <registry name> --target migrate -t watchfloor-migrate:first .
 ```
 
-Then set `image = '<registry>.azurecr.io/watchfloor:first'` and `deployApp = true`, and deploy again
+Then set `image = '<registry>.azurecr.io/watchfloor:first'`,
+`migrateImage = '<registry>.azurecr.io/watchfloor-migrate:first'` and `deployApp = true`, and deploy again
 (same command as step 2). The output `appUrl` is the address: put `<appUrl>/auth/callback` into the
 app registration's redirect URI. Start the migration job once (`az containerapp job start -g
 watchfloor-staging -n watchfloor-staging-migrate`), then open the address and sign in as the

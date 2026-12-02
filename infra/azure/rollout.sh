@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Rolls one image out to one environment (ADR-0008): migrations first, then the app, then a check.
-#   bash infra/azure/rollout.sh <resource-group> <container-app> <migrate-job> <image>
+#   bash infra/azure/rollout.sh <resource-group> <container-app> <migrate-job> <app-image> <migrate-image>
 # Needs a signed-in Azure CLI with the containerapp extension (installed on first use).
 set -euo pipefail
-RG="$1" APP="$2" JOB="$3" IMAGE="$4"
+RG="$1" APP="$2" JOB="$3" IMAGE="$4" MIGRATE_IMAGE="$5"
 
-echo "1/3 Migrating the database with $IMAGE"
-az containerapp job update -g "$RG" -n "$JOB" --image "$IMAGE" --output none
+echo "1/3 Migrating the database with $MIGRATE_IMAGE"
+az containerapp job update -g "$RG" -n "$JOB" --image "$MIGRATE_IMAGE" --output none
 EXEC=$(az containerapp job start -g "$RG" -n "$JOB" --query name -o tsv)
 for i in $(seq 1 60); do
   STATUS=$(az containerapp job execution show -g "$RG" -n "$JOB" --job-execution-name "$EXEC" --query properties.status -o tsv)

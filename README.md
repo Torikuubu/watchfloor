@@ -77,11 +77,13 @@ any static host.
 ### Container image and CI (phase 6, [ADR-0008](docs/adr/0008-azure-container-apps-entra-id-and-ci.md))
 
 `docker build -t watchfloor .` builds one image that serves the page, the API and the
-background jobs on port 8080, as an unprivileged user. It starts with `DEPLOYMENT=hosted`,
+background jobs on port 8080, as an unprivileged user. It holds the bundled server, the
+Prisma client and the page only (about 400 MB, most of it the Node.js base image). It starts with `DEPLOYMENT=hosted`,
 which requires https for the app and the identity provider and refuses to start
 otherwise. Secrets come from environment variables (Azure Key Vault when hosted), never
-from the image. Database migrations are a separate step with the same image:
-`docker run --rm -e DATABASE_URL=... watchfloor ./node_modules/.bin/prisma migrate deploy`.
+from the image. Database migrations run from a second image with the Prisma CLI:
+`docker build --target migrate -t watchfloor-migrate .`, then
+`docker run --rm -e DATABASE_URL=... watchfloor-migrate` (or `... watchfloor-migrate pnpm run db:verify`).
 The target is Azure Container Apps with sign-in through Microsoft Entra ID: the templates,
 the deployment pipeline (off until Azure is set up) and the setup steps are in
 [infra/azure/README.md](infra/azure/README.md). `pnpm --filter @watchfloor/api db:verify` checks a

@@ -14,7 +14,8 @@
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "db:verify": "tsx --env-file-if-exists=.env scripts/db-verify.ts",
-    "audit:compare": "tsx --env-file-if-exists=.env scripts/audit-compare.ts"
+    "audit:compare": "tsx --env-file-if-exists=.env scripts/audit-compare.ts",
+    "build": "node scripts/build-server.mjs"
   },
   "dependencies": {
     "@fastify/cookie": "11.0.2",
@@ -28,6 +29,7 @@
   "devDependencies": {
     "@testcontainers/postgresql": "11.0.3",
     "@types/node": "22.15.30",
+    "esbuild": "0.25.5",
     "prisma": "6.10.1",
     "testcontainers": "11.0.3",
     "tsx": "4.20.3",
