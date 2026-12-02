@@ -13,8 +13,10 @@ import {pageCsp} from './csp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const API_MODE = process.argv.includes('--api');
-// API mode builds into its own folder so `pnpm check` (which writes dist/) cannot swap the page under it
-const DIST = path.join(ROOT, 'dist', ...(API_MODE ? ['api-mode'] : []));
+// API mode builds into its own folder so `pnpm check` (which writes dist/) cannot swap the page under it.
+// DIST_NAME (a plain folder name under dist/) gives another one, e.g. for the browser tests next to a running dev server.
+const DIST_NAME = /^[\w-]{1,40}$/.test(process.env.DIST_NAME || '') ? process.env.DIST_NAME : null;
+const DIST = path.join(ROOT, 'dist', ...(DIST_NAME ? [DIST_NAME] : API_MODE ? ['api-mode'] : []));
 const PORT = Number(process.env.PORT) || 5173;
 const API_PORT = Number(process.env.API_PORT) || 8787;
 const TYPES = {'.html':'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.json':'application/json', '.svg':'image/svg+xml', '.png':'image/png'};

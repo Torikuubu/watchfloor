@@ -12,9 +12,11 @@
     "dev": "node scripts/dev.mjs",
     "sri": "node scripts/sri.mjs",
     "export:sample": "node scripts/export-sample.mjs",
-    "dev:api": "node scripts/dev.mjs --api"
+    "dev:api": "node scripts/dev.mjs --api",
+    "test:e2e": "playwright test -c e2e/playwright.config.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "esbuild": "0.25.5"
   }
 }

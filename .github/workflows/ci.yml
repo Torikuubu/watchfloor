@@ -45,6 +45,35 @@ jobs:
       - run: pnpm --filter @watchfloor/api exec prisma generate
       - run: pnpm --filter @watchfloor/api test:integration
 
+  e2e:
+    name: Browser tests (Chromium against the API, Keycloak, PostgreSQL and Azurite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24.15.0
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @watchfloor/api exec prisma generate
+      # The local development containers (synthetic data and development-only credentials)
+      - run: docker compose up -d --wait postgres keycloak azurite
+      - run: pnpm --filter @watchfloor/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @watchfloor/web test:e2e
+        env:
+          CI: 'true'
+      # Report and traces of a failed run (synthetic data only), kept 7 days
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+
   security:
     name: Dependency audit and secret scan
     runs-on: ubuntu-24.04

@@ -26,3 +26,7 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Browser test output (ADR-0013)
+test-results/
+playwright-report/

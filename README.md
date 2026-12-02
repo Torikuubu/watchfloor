@@ -37,7 +37,14 @@ pnpm --filter @watchfloor/api run db:seed           # load the synthetic sample 
 pnpm --filter @watchfloor/api dev                   # http://127.0.0.1:8787/api/v1/health
 pnpm --filter @watchfloor/api test:integration      # throwaway PostgreSQL and Keycloak containers, real sign-ins
 pnpm dev:api-mode                                   # web app with sign-in, reading incidents and alerts from the API
+pnpm --filter @watchfloor/web test:e2e              # browser tests (ADR-0013): needs `docker compose up -d`; own ports and database
 ```
+
+The browser tests ([ADR-0013](docs/adr/0013-browser-tests-in-ci.md)) start their own API (port 8788)
+and page (5174) on a database of their own, `watchfloor_e2e`, reset on every run, so a running dev
+setup is not touched. They need Playwright's Chromium (`pnpm --filter @watchfloor/web exec playwright
+install chromium`), or set `E2E_CHANNEL=msedge` or `chrome` to use an installed browser. If your
+Keycloak container predates the test port, recreate it once: `docker compose up -d --force-recreate keycloak`.
 
 Sign in at http://127.0.0.1:5173 with a synthetic user from `infra/keycloak/` (password
 `dev-only-password`). `admin.dev` becomes the first administrator; anyone else signs in
@@ -94,9 +101,9 @@ the deployment pipeline (off until Azure is set up) and the setup steps are in
 [infra/azure/README.md](infra/azure/README.md). `pnpm --filter @watchfloor/api db:verify` checks a
 database after a restore; `audit:compare` checks the audit log against its copy in the platform's logs.
 
-GitHub Actions (`.github/workflows/ci.yml`) runs the checks, the integration tests, a
-dependency audit, a secret scan and the image build on every push to `main` and every
-pull request.
+GitHub Actions (`.github/workflows/ci.yml`) runs the checks, the integration tests, the
+browser tests, a dependency audit, a secret scan and the image build on every push to `main`
+and every pull request.
 
 ## Project layout
 
